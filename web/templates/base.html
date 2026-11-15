@@ -132,6 +132,22 @@
             </li>
 
             <li class="nav-item">
+              <a class="nav-link {% if request.path == '/time' %}active{% endif %}"
+                 href="/time">
+                <span class="nav-link-icon d-md-none d-lg-inline-block">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"
+                       viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="13" r="8"/>
+                    <path d="M12 9v4l2.5 2.5"/>
+                    <path d="M9 2h6M12 2v2"/>
+                  </svg>
+                </span>
+                <span class="nav-link-title">Time</span>
+              </a>
+            </li>
+
+            <li class="nav-item">
               <a class="nav-link {% if request.path == '/chrony' %}active{% endif %}"
                  href="/chrony">
                 <span class="nav-link-icon d-md-none d-lg-inline-block">

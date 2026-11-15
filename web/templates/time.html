@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+
+{% block title %}Time — {{ site_name }}{% endblock %}
+
+{% block page_title %}Time{% endblock %}
+
+{% block content %}
+
+<!-- ── Clock card ─────────────────────────────────────────── -->
+<div class="row mb-3">
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">UTC Time</h3>
+        <div class="card-options">
+          <a href="/time_fullscreen"
+             class="btn btn-sm btn-ghost-secondary"
+             title="Open full-screen clock">
+            Full screen ↗
+          </a>
+        </div>
+      </div>
+      <div class="card-body py-5 text-center">
+
+        <!-- Clock digits -->
+        <div style="display:flex;align-items:baseline;justify-content:center;
+                    font-family:'JetBrains Mono','Fira Mono','Courier New',monospace;
+                    font-weight:700;letter-spacing:-0.04em;line-height:1">
+          <span style="font-size:clamp(2.5rem,5.5vw,4.5rem)" id="t-hh">--</span>
+          <span style="font-size:clamp(2.5rem,5.5vw,4.5rem);opacity:0.22">:</span>
+          <span style="font-size:clamp(2.5rem,5.5vw,4.5rem)" id="t-mm">--</span>
+          <span style="font-size:clamp(2.5rem,5.5vw,4.5rem);opacity:0.22">:</span>
+          <span style="font-size:clamp(2.5rem,5.5vw,4.5rem)" id="t-ss">--</span>
+          <span style="font-size:clamp(1.5rem,3vw,2.8rem);opacity:0.5;margin-left:0.05em"
+                >.<span id="t-t">-</span></span>
+        </div>
+
+        <div class="text-muted mt-2"
+             style="font-size:0.68rem;letter-spacing:0.3em;text-transform:uppercase">
+          UTC
+        </div>
+        <div class="text-muted mt-1 num" style="font-size:0.9rem" id="t-date">—</div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Status cards ───────────────────────────────────────── -->
+<div class="row row-cards g-3">
+
+  <!-- Stratum & Reference -->
+  <div class="col-12 col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-muted mb-1"
+             style="font-size:0.7rem;text-transform:uppercase;letter-spacing:.05em">
+          Stratum
+        </div>
+        <div class="stat-value num" id="t-stratum">—</div>
+        <div class="mt-3">
+          <small class="text-muted d-block">Reference</small>
+          <span class="num fw-semibold" id="t-ref">—</span>
+        </div>
+        <div class="mt-2">
+          <small class="text-muted d-block">Leap status</small>
+          <span class="num fw-semibold" id="t-leap">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PPS Offset -->
+  <div class="col-12 col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-muted mb-1"
+             style="font-size:0.7rem;text-transform:uppercase;letter-spacing:.05em">
+          PPS Offset
+        </div>
+        <div class="stat-value num" id="t-pps-val">—</div>
+        <div class="stat-unit" id="t-pps-unit">ns</div>
+        <div class="mt-3">
+          <small class="text-muted d-block">Jitter (RMS)</small>
+          <span class="num fw-semibold" id="t-jitter">—</span>
+        </div>
+        <div class="mt-2">
+          <small class="text-muted d-block">Root dispersion</small>
+          <span class="num fw-semibold" id="t-dispersion">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GNSS Fix -->
+  <div class="col-12 col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-muted mb-1"
+             style="font-size:0.7rem;text-transform:uppercase;letter-spacing:.05em">
+          GNSS Fix
+        </div>
+        <div class="stat-value-sm num" id="t-fix-mode">—</div>
+        <div class="mt-3">
+          <small class="text-muted d-block">Satellites used / visible</small>
+          <span class="num fw-semibold" id="t-sats">—</span>
+        </div>
+        <div class="mt-2">
+          <small class="text-muted d-block">HDOP</small>
+          <span class="num fw-semibold" id="t-hdop">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const DAYS   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  /* ── Clock tick at 100 ms ───────────────────────────────── */
+  function tick() {
+    const n = new Date();
+    document.getElementById('t-hh').textContent = pad(n.getUTCHours());
+    document.getElementById('t-mm').textContent = pad(n.getUTCMinutes());
+    document.getElementById('t-ss').textContent = pad(n.getUTCSeconds());
+    document.getElementById('t-t').textContent  = Math.floor(n.getUTCMilliseconds() / 100);
+    document.getElementById('t-date').textContent =
+      DAYS[n.getUTCDay()] + '  ' +
+      pad(n.getUTCDate()) + ' ' + MONTHS[n.getUTCMonth()] + ' ' + n.getUTCFullYear();
+  }
+  setInterval(tick, 100);
+  tick();
+
+  /* ── Poll /api/overview ─────────────────────────────────── */
+  async function refresh() {
+    try {
+      const r = await fetch('/api/overview');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d   = await r.json();
+      const pps = d.pps_offset || {};
+      const fix = d.fix        || {};
+      const jit = d.jitter     || {};
+      const unit = pps.unit || 'ns';
+
+      /* Stratum — colour the value green when 1 */
+      const stratEl = document.getElementById('t-stratum');
+      stratEl.textContent = d.stratum != null ? d.stratum : '—';
+      stratEl.style.color = d.stratum === 1    ? 'var(--tblr-success, #2fb344)'
+                          : d.stratum != null   ? 'var(--tblr-warning, #f76707)'
+                          : '';
+
+      /* Reference & leap */
+      document.getElementById('t-ref').textContent  = d.reference_label || '—';
+      document.getElementById('t-leap').textContent = d.leap_status      || '—';
+
+      /* PPS offset */
+      document.getElementById('t-pps-unit').textContent = unit;
+      if (pps.value != null) {
+        const v   = parseFloat(pps.value);
+        const sgn = v >= 0 ? '+' : '';
+        const el  = document.getElementById('t-pps-val');
+        el.textContent = sgn + v.toFixed(1);
+        el.style.color = d.status_badge === 'green' ? 'var(--tblr-success, #2fb344)'
+                       : d.status_badge === 'amber' ? 'var(--tblr-warning, #f76707)'
+                       : d.status_badge === 'red'   ? 'var(--tblr-danger,  #d63939)'
+                       : '';
+      }
+
+      /* Jitter */
+      document.getElementById('t-jitter').textContent =
+        jit.value != null
+          ? parseFloat(jit.value).toFixed(1) + ' ' + unit
+          : '—';
+
+      /* Root dispersion — from chrony detail if present, else dash */
+      const disp = (d.detail || {}).root_dispersion_us;
+      document.getElementById('t-dispersion').textContent =
+        disp != null ? parseFloat(disp).toFixed(1) + ' µs' : '—';
+
+      /* GNSS fix */
+      const fn = fix.mode_name || '—';
+      const fixEl = document.getElementById('t-fix-mode');
+      fixEl.textContent = fn;
+      fixEl.style.color = fn === '3D'     ? 'var(--tblr-success, #2fb344)'
+                        : fn === '2D'     ? 'var(--tblr-warning, #f76707)'
+                        : fn === 'No Fix' ? 'var(--tblr-danger,  #d63939)'
+                        : '';
+      document.getElementById('t-sats').textContent =
+        fix.sats_used != null && fix.sats_visible != null
+          ? fix.sats_used + ' / ' + fix.sats_visible
+          : '—';
+      document.getElementById('t-hdop').textContent =
+        fix.hdop != null ? fix.hdop.toFixed(1) : '—';
+
+      updateDataAge(d.cycle_time, d.errors);
+    } catch (e) {
+      updateDataAge(null, [e.message]);
+    }
+  }
+
+  refresh();
+  setInterval(refresh, {{ refresh_interval }} * 1000);
+</script>
+{% endblock %}

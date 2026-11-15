@@ -1,6 +1,6 @@
 # Stratum-1 Dashboard — Setup & Deployment Guide
 
-**Version:** v1.4 — Final  
+**Version:** v1.7  
 **Hardware:** Raspberry Pi 5 — PowerPi  
 **Install path:** /opt/stratum1-dashboard (INSTALL_DIR)  
 
@@ -108,14 +108,15 @@ flask>=3.0
 gpsd-py3>=0.3
 psutil>=5.9
 schedule>=1.2
+paho-mqtt>=2.0
 ```
 
 ### 2.5 Install Python dependencies
 
 ```bash
 pip install -r requirements.txt
-pip list | grep -E 'flask|gpsd|psutil|schedule'
-# Should show all four packages with version numbers
+pip list | grep -E 'flask|gpsd|psutil|schedule|paho'
+# Should show all five packages with version numbers
 ```
 
 ### 2.6 Download frontend assets
@@ -389,7 +390,7 @@ Changes via the UI write to `data/config.json`. The poller detects the file chan
 | default_theme | system | light / dark / system |
 | offset_warning_ns | 100 | Tune to your server's performance |
 | dispersion_warning_us | 15 | Based on observed ~11µs on PowerPi |
-| expected_constellations | GPS,BeiDou | Add GLONASS if consistently visible |
+| expected_constellations | GPS,BeiDou,GLONASS | All three confirmed active after v1.5 gpsd_client.py fix |
 
 ---
 
@@ -491,4 +492,252 @@ sqlite3 /opt/stratum1-dashboard/data/stratum1.db \
 | v1.1 | Install path changed to /opt. INSTALL_DIR introduced. sudo mkdir+chown documented. |
 | v1.2 | Project layout restructured: app/, web/, data/, docs/. paths.py added. |
 | v1.3 | sqlite3 CLI added to prerequisites |
+| v1.5 | GLONASS fix: read_best_sky() added to gpsd_client.py. LC76G split burst behaviour documented. expected_constellations updated. |
 | v1.4 | Post-deployment verification section added. Known startup behaviours documented. systemd service file updated with Environment=STRATUM1_DIR. |
+
+---
+
+## 10. LED Display Setup
+
+### 10.1 Hardware connection
+
+Two HT16K33 Seg7x4 4-digit 7-segment displays connected via I2C:
+
+```
+Pi GPIO 2  (SDA) → both displays SDA
+Pi GPIO 3  (SCL) → both displays SCL
+Pi 3.3V          → both displays VCC
+Pi GND           → both displays GND
+
+Left display  solder jumper: A0=1, A1=0, A2=0 → address 0x71
+Right display solder jumper: A0=0, A1=0, A2=0 → address 0x70
+```
+
+Verify I2C is enabled:
+```bash
+sudo raspi-config  # Interface Options → I2C → Enable
+# Or check: grep i2c /boot/firmware/config.txt
+```
+
+Scan for displays:
+```bash
+sudo i2cdetect -y 1
+# Should show: 70 and 71 in the address grid
+```
+
+### 10.2 Install display library
+
+```bash
+cd /opt/stratum1-dashboard
+source venv/bin/activate
+pip install adafruit-circuitpython-ht16k33
+```
+
+### 10.3 Files to deploy
+
+| File | Destination |
+|------|------------|
+| `display.py` | `app/display.py` |
+| `display_ctrl.py` | `app/display_ctrl.py` |
+| `display_api.py` | `app/api/display_api.py` |
+| `config.py` (updated) | `app/config.py` |
+| `app.py` (updated) | `app/app.py` |
+
+### 10.4 Test display standalone
+
+```bash
+cd /opt/stratum1-dashboard
+source venv/bin/activate
+python3 app/display.py
+# Should show: All offline tests passed.
+# If hardware present: displays animate for 30 seconds
+# Keyboard: < > s h [ ] o q
+```
+
+### 10.5 Restart service
+
+```bash
+sudo systemctl restart stratum1-dashboard
+sudo systemctl status stratum1-dashboard
+```
+
+The display thread starts automatically. Check the logs:
+```bash
+journalctl -u stratum1-dashboard -n 20 --no-pager | grep -i display
+# Should show: Display hardware initialised (L=0x71 R=0x70)
+# Should show: Display thread started
+```
+
+### 10.6 SSH keyboard control
+
+```bash
+# From any SSH session on the network:
+cd /opt/stratum1-dashboard
+python3 app/display_ctrl.py
+
+# Or connect to Pi from another machine:
+python3 app/display_ctrl.py --host 192.168.178.124 --port 8080
+```
+
+Keys: `<` `>` navigate, `s` start, `h` halt, `[` `]` brightness, `o` on/off, `q` quit.
+
+### 10.7 Web display controls
+
+Open `http://PowerPi:8080/overview` — the LED Display card appears at the bottom when hardware is detected. Controls:
+- **ON/OFF** — green when on, red when off
+- **‹ ›** — previous/next page
+- **▶/⏸** — rotate/halt toggle (green=rotating, red=halted)
+- **☼ bars ☀** — brightness down/up (0–15)
+- Description text updates with each page
+
+Full configuration at `http://PowerPi:8080/config` → LED Display section.
+
+### 10.8 Important: always restart after template changes
+
+Flask caches compiled Jinja2 templates in memory. Updating `.html` files on disk does not take effect until the service is restarted:
+
+```bash
+sudo systemctl restart stratum1-dashboard
+```
+
+Python file changes (`app/*.py`) also require a restart.
+
+---
+
+## 11. Home Assistant Control (MQTT)
+
+The LED display can be controlled from Home Assistant. `app/display_mqtt.py` connects to HA's Mosquitto broker and uses MQTT discovery, so the display appears in HA automatically as one device — **PowerPi Display** — with no HA YAML.
+
+### 11.1 Prerequisites (Home Assistant)
+
+| Item | Value |
+|------|-------|
+| Broker | Mosquitto broker add-on (`core-mosquitto`), port 1883 |
+| HA address | 192.168.178.139 (reserved in the FRITZ!Box) |
+| MQTT discovery | Enabled, prefix `homeassistant` |
+| MQTT user | `powerpi` — an HA user (Settings → People), local network only, not admin |
+
+Check the MQTT integration settings in one go from the **HA Terminal add-on**:
+
+```bash
+jq '.data.entries[] | select(.domain=="mqtt") | {title, data: ((.data // {}) | del(.password)), options: ((.options // {}) | del(.password))}' /config/.storage/core.config_entries
+```
+
+`options.discovery` must be `true` and `options.discovery_prefix` should be `homeassistant`.
+
+### 11.2 Install paho-mqtt (PowerPi)
+
+```bash
+/opt/stratum1-dashboard/venv/bin/pip install "paho-mqtt>=2.0"
+```
+
+### 11.3 Credentials file (PowerPi)
+
+Credentials are kept out of `config.json` (which `/api/config` can return) in a separate file readable only by `pi`:
+
+```bash
+vi /opt/stratum1-dashboard/mqtt_secrets.json
+```
+
+```json
+{
+  "username": "powerpi",
+  "password": "<from Dashlane>"
+}
+```
+
+```bash
+chmod 600 /opt/stratum1-dashboard/mqtt_secrets.json
+```
+
+The snapshot/backup commands exclude this file.
+
+### 11.4 Broker settings (config.json)
+
+`config.py` defaults create this block in `data/config.json` on first start:
+
+```json
+"mqtt": {
+  "enabled": true,
+  "host": "192.168.178.139",
+  "port": 1883,
+  "discovery_prefix": "homeassistant",
+  "base_topic": "stratum1/display"
+}
+```
+
+Set `enabled` to `false` to stop the bridge without removing it. If HA's IP changes, update `host` and restart the service.
+
+### 11.5 Files
+
+| File | Location | Change |
+|------|----------|--------|
+| `display_mqtt.py` | `app/display_mqtt.py` | New — MQTT bridge thread |
+| `display.py` | `app/display.py` | `start()` always starts the display thread (see 11.8) |
+| `config.py` | `app/config.py` | `mqtt` block added to DEFAULTS |
+| `app.py` | `app/app.py` | Starts `display_mqtt` after the display thread |
+
+### 11.6 Test the broker login before deploying (PowerPi)
+
+```bash
+/opt/stratum1-dashboard/venv/bin/python - <<'EOF'
+import json, time, paho.mqtt.client as mqtt
+s = json.load(open('/opt/stratum1-dashboard/mqtt_secrets.json'))
+got = []
+def on_connect(c, u, f, rc, p):
+    print("CONNECT:", rc); c.subscribe("stratum1/test")
+def on_message(c, u, m):
+    got.append(m.payload.decode()); print("RECEIVED:", m.payload.decode())
+c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="powerpi-test")
+c.username_pw_set(s["username"], s["password"])
+c.on_connect = on_connect; c.on_message = on_message
+c.connect("192.168.178.139", 1883, 10); c.loop_start(); time.sleep(1)
+c.publish("stratum1/test", "hello from PowerPi"); time.sleep(2)
+c.loop_stop(); c.disconnect()
+print("RESULT:", "PASS" if got else "FAIL")
+EOF
+```
+
+Expect `CONNECT: Success` and `RESULT: PASS`.
+
+### 11.7 Restart and verify
+
+```bash
+sudo systemctl restart stratum1-dashboard && sleep 20 && journalctl -u stratum1-dashboard --since "-40s" --no-pager -o cat | grep -iE "mqtt|error|traceback"
+```
+
+Expected:
+
+```
+MQTT bridge thread started
+MQTT connecting to 192.168.178.139:1883 as powerpi
+MQTT connected to broker (local address 192.168.178.124)
+MQTT discovery published (14 entities)
+```
+
+Confirm in HA (**Terminal add-on**):
+
+```bash
+jq -r '.data.entities[] | select((.unique_id // "") | startswith("powerpi_display")) | .entity_id' /config/.storage/core.entity_registry | sort
+```
+
+Expect 14 entities (see Operations Guide §12.1).
+
+### 11.8 Note — display thread always starts
+
+Before this change, `display.start()` returned early when `display.enabled` was false. Because the "off" command sets `enabled=false`, turning the display off and then restarting the service left no thread to receive "on". The thread now always starts; `enabled` only blanks the LEDs.
+
+---
+
+## Revision History
+
+| Version | Notes |
+|---------|-------|
+| v1.5 | GLONASS fix documented. read_best_sky() in gpsd_client.py. |
+| v1.4 | Post-deployment verification section added. Known startup behaviours documented. |
+| v1.3 | sqlite3 CLI added to prerequisites |
+| v1.2 | Project layout restructured: app/, web/, data/, docs/ |
+| v1.1 | Install path changed to /opt |
+| v1.0 | Initial release |
+| v1.6 | LED display setup section added (Section 10). Hardware wiring, library install, file deployment, standalone test, SSH control, web controls, template restart note. |
+| **v1.7** | **Home Assistant control via MQTT added (Section 11). paho-mqtt added to requirements. Credentials file, broker settings, login test, verification. display.start() always starts the thread.** |

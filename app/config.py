@@ -75,9 +75,37 @@ DEFAULTS = {
     "site_name": "",                    # Shown in browser tab and nav bar. Auto-set from hostname if blank.
     "hostname": "",                     # Auto-populated from socket.gethostname() if blank.
     "default_theme": "system",          # "light", "dark", or "system".
-    "default_landing_page": "overview",
+    "default_landing_page": "time_fullscreen",
+    "clock_timezone": "UTC",            # Clock display timezone: "UTC" or "Europe/London".
     "show_position": True,              # If False, lat/lon/altitude hidden on GNSS page.
     "ui_refresh_interval_seconds": 10,  # How often browser pages poll the API. Min 5.
+
+    # ── LED display (HT16K33 dual 4-digit 7-segment) ─────────────────────────
+    "display": {
+        "enabled":                True,   # Set False if no display hardware attached.
+        "i2c_addr_left":          0x71,   # I2C address of left display (matches TimeController2).
+        "i2c_addr_right":         0x70,   # I2C address of right display.
+        "brightness":             7,      # Normal brightness 0-15.
+        "mode":                   "rotate",  # "rotate" or "lock".
+        "rotate_interval_seconds":10,     # Seconds per page when rotating.
+        "pages_enabled":          ["TIME","SYNC","SATS","FIX","TEMP","ALT","QUAL","DATE"],
+        "locked_page":            "TIME", # Page shown when mode="lock".
+        "pps_dot_indicator":      True,   # Rightmost decimal of left display = PPS lock status.
+        "dim_enabled":            False,  # Enable automatic night dimming.
+        "dim_start":              "22:00",# Local time to begin dimming (HH:MM).
+        "dim_end":                "07:00",# Local time to end dimming (HH:MM).
+        "dim_brightness":         2,      # Brightness level during dim window 0-15.
+    },
+
+    # ── MQTT / Home Assistant (display control) ───────────────────────────────
+    # Credentials live in mqtt_secrets.json (chmod 600), not here.
+    "mqtt": {
+        "enabled":          True,
+        "host":             "192.168.178.139",  # Home Assistant (Mosquitto add-on)
+        "port":             1883,
+        "discovery_prefix": "homeassistant",
+        "base_topic":       "stratum1/display",
+    },
 
     # ── Reserved for v2 ───────────────────────────────────────────────────────
     "notifications": {},                # Placeholder — populated in v2 without schema migration.
@@ -253,14 +281,21 @@ def save(updates):
     Merge updates dict into the current config and write to disk.
     Validates each key before accepting. Returns a dict of
     { key: "ok" | "invalid: reason" | "unknown" } for each key in updates.
+
+    For nested dict keys (display, notifications), the provided dict is
+    merged into the existing value rather than replacing it entirely.
     """
     if not _config:
         load()
 
     results = {}
     for key, value in updates.items():
-        if key == "notifications":
-            _config["notifications"] = value
+        if key in ("notifications", "display"):
+            # Merge nested dict rather than wholesale replace
+            if isinstance(value, dict) and isinstance(_config.get(key), dict):
+                _config[key].update(value)
+            else:
+                _config[key] = value
             results[key] = "ok"
         elif key not in DEFAULTS:
             results[key] = "unknown"

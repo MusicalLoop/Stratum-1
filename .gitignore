@@ -1,0 +1,29 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Secrets - never commit
+mqtt_secrets.json
+
+# Runtime data - never commit
+data/config.json
+data/config.json.bak
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+
+# Local backups
+backup-*/
+
+# Vendor assets (downloaded during setup - see docs/setup_guide.md 2.6)
+web/static/**/*.min.js
+web/static/**/*.min.css
+
+# Stray / OS
+.lgd-nfy0
+.DS_Store
+Thumbs.db

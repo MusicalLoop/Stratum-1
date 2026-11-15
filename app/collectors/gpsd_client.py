@@ -188,6 +188,47 @@ class _GpsdReader:
             )
         return results
 
+    def read_best_sky(self, n_messages=3, timeout=None):
+        """
+        Read N SKY messages and return the one with the most satellites.
+
+        The LC76G sends constellation data in two separate NMEA bursts per
+        update cycle — GPS+BeiDou first, then GLONASS — which gpsd assembles
+        into alternating SKY objects (13 sats, then 21 sats). Reading just the
+        first SKY message misses GLONASS on every other poll cycle.
+
+        By reading N messages and taking the largest, we always capture the
+        full constellation picture regardless of which phase we land on.
+        """
+        best = None
+        deadline = time.time() + (timeout or self._timeout)
+        seen = 0
+
+        while seen < n_messages and time.time() < deadline:
+            line = self._readline()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if msg.get("class") == "SKY":
+                seen += 1
+                n_sats = len(msg.get("satellites", []))
+                if best is None or n_sats > len(best.get("satellites", [])):
+                    best = msg
+                    logger.debug("gpsd SKY %d/%d: %d sats (new best)",
+                                 seen, n_messages, n_sats)
+                else:
+                    logger.debug("gpsd SKY %d/%d: %d sats (kept previous best)",
+                                 seen, n_messages, n_sats)
+
+        if best is None:
+            raise TimeoutError(
+                f"No SKY message received within {timeout or self._timeout}s"
+            )
+        return best
+
 
 # ── TPV parser ────────────────────────────────────────────────────────────────
 
@@ -333,11 +374,13 @@ def read_sky(host=None, port=None, timeout=_READ_TIMEOUT):
 
 def collect(host=None, port=None, timeout=_READ_TIMEOUT):
     """
-    Connect to gpsd once, read both TPV and SKY messages, return combined dict.
+    Connect to gpsd once, read TPV and the best available SKY message.
 
-    Using a single connection for both is more efficient than two separate
-    connections — gpsd streams both message types continuously once ?WATCH
-    is sent.
+    Reads 3 consecutive SKY messages and returns the one with the most
+    satellites. This handles the LC76G's split NMEA transmission pattern
+    where GPS+BeiDou and GLONASS are sent in alternating bursts, causing
+    gpsd to emit alternating 13-sat and 21-sat SKY objects. Taking the
+    largest of 3 ensures all constellations are always captured.
 
     Returns:
     {
@@ -353,9 +396,15 @@ def collect(host=None, port=None, timeout=_READ_TIMEOUT):
 
     try:
         with _GpsdReader(host, port, timeout=timeout + 2) as r:
-            messages = r.read_classes(["TPV", "SKY"], timeout=timeout)
-        result["tpv"] = _parse_tpv(messages["TPV"])
-        result["sky"] = _parse_sky(messages["SKY"])
+            # Read TPV first (one message sufficient for position/fix)
+            # Read 3 SKY messages and take the most complete one.
+            # The LC76G sends GPS+BeiDou and GLONASS in alternating bursts,
+            # producing alternating 13-sat and 21-sat SKY objects.
+            # Taking the largest of 3 messages always captures all constellations.
+            tpv_msg = r.read_class("TPV", timeout=timeout)
+            sky_msg = r.read_best_sky(n_messages=3, timeout=timeout)
+        result["tpv"] = _parse_tpv(tpv_msg)
+        result["sky"] = _parse_sky(sky_msg)
     except (OSError, ConnectionError) as e:
         result["error"] = f"gpsd connection failed ({host}:{port}): {e}"
         logger.warning("gpsd collect failed: %s", e)
@@ -460,10 +509,16 @@ if __name__ == "__main__":
     assert sky["sats_used"] > 0,          f"No satellites used: {sky['sats_used']}"
     assert tpv["fix_mode"] in (2, 3),     f"No fix: mode={tpv['fix_mode']}"
 
-    # Verify expected constellations present (GPS and BeiDou confirmed on PowerPi)
+    # Verify expected constellations present
+    # GPS and BeiDou always present; GLONASS present when read_best_sky captures full burst
     consts = set(sky["constellation_summary"].keys())
     assert "GPS" in consts, f"GPS not in constellations: {consts}"
     print(f"  Constellations seen: {sorted(consts)}")
+    if "GLONASS" in consts:
+        gl = sky["constellation_summary"]["GLONASS"]
+        print(f"  GLONASS: {gl['visible']} visible, {gl['used']} used — read_best_sky working correctly")
+    else:
+        print("  GLONASS not in this snapshot — may need more poll cycles to appear")
 
     # Verify satellite data quality
     sats_with_snr = [s for s in sky["satellites"] if s["snr"] is not None]

@@ -1,0 +1,18 @@
+[Unit]
+Description=Stratum-1 Dashboard
+After=network.target gpsd.service chronyd.service
+Wants=gpsd.service chronyd.service
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/opt/stratum1-dashboard
+ExecStart=/opt/stratum1-dashboard/venv/bin/python app/app.py
+Environment=STRATUM1_DIR=/opt/stratum1-dashboard
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

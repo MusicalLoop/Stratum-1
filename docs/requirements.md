@@ -1,6 +1,6 @@
 # Stratum-1 Dashboard — Requirements & Design Specification
 
-**Version:** v0.5 — Final  
+**Version:** v0.8  
 **Hardware:** Raspberry Pi 5 — PowerPi  
 **GNSS module:** Waveshare Pico-GPS-L76X HAT (LC76G chip)  
 **NTP daemon:** chrony  
@@ -180,7 +180,7 @@ All configurable parameters with test actions.
 | gpsd_port | 2947 | |
 | pps_device | /dev/pps0 | GPIO 12 hardware PPS |
 | elevation_mask_degrees | 10 | |
-| expected_constellations | GPS,BeiDou | GLONASS monitored, Galileo not active |
+| expected_constellations | GPS,BeiDou,GLONASS | All three confirmed active after read_best_sky() fix. Galileo not active. |
 | chronyc_path | /usr/bin/chronyc | |
 | reference_label | GPS PPS | |
 | highlighted_peers | | Comma-separated |
@@ -201,7 +201,7 @@ All configurable parameters with test actions.
 - **chrony:** chronyc accessible without sudo (pi user in chrony group).
 - **gpsd:** Running on localhost:2947. Started with `-G -n -b /dev/serial0 /dev/pps0`.
 - **PPS:** GPIO PPS on pin 12. /dev/pps0 = `pps@12.-1` (confirmed via sysfs). pps_gpio module loaded. Note: dtoverlay entry in config.txt is malformed (bare filenames) but functional — recommend correcting to `dtoverlay=pps-gpio,gpiopin=12`.
-- **Constellations:** GPS (gnssid 0) and BeiDou (gnssid 3) confirmed active. GLONASS intermittent. Galileo not active.
+- **Constellations:** GPS (gnssid 0), BeiDou (gnssid 3), and GLONASS (gnssid 6) all confirmed active. LC76G sends these in separate NMEA burst groups; gpsd_client.py uses read_best_sky() to capture all constellations. Galileo not active.
 - **NMEA sentences:** $GNGGA, $GNGSA, $GNRMC, $GNVTG, $GNZDA, $GPGSV, $BDGSV, $GLGSV, $GPTXT. Accessed via gpsd JSON protocol, not raw parsing.
 - **LC76G:** Command interface disabled. Dashboard is read-only with respect to receiver.
 - **SQLite:** WAL mode enabled. Concurrent reads/writes handled cleanly.
@@ -230,7 +230,7 @@ All configurable parameters with test actions.
 | OQ-1 PPS GPIO pin | GPIO 12 confirmed. /dev/pps0 sysfs name = pps@12.-1. pps_gpio module loaded. |
 | OQ-2 gpsd vs serial | gpsd is primary interface. Poller uses gpsd-py3 connecting to localhost:2947. |
 | OQ-3 NMEA sentences | Confirmed: GGA, GSA, RMC, VTG, ZDA (multi), GPGSV, BDGSV, GLGSV, GPTXT. |
-| OQ-4 Constellations | GPS + BeiDou active. GLONASS intermittent. Galileo not active. |
+| OQ-4 Constellations | GPS + BeiDou + GLONASS all active. Root cause of earlier intermittency: LC76G sends GPS+BeiDou and GLONASS in separate NMEA burst groups per update cycle, causing gpsd to emit alternating 13-sat and 21-sat SKY objects. Fixed in gpsd_client.py with read_best_sky() method. Galileo not active. |
 | OQ-5 Web server | Flask for v1. Single process, poller as daemon thread. |
 | OQ-6 Sky plot library | Custom SVG in browser. Full control, no extra dependency. |
 
@@ -246,6 +246,9 @@ All configurable parameters with test actions.
 │   ├── poller.py                  ← background collection loop
 │   ├── config.py                  ← config management
 │   ├── database.py                ← SQLite layer
+│   ├── display.py                 ← LED display thread
+│   ├── display_ctrl.py            ← SSH keyboard control client
+│   ├── display_mqtt.py            ← Home Assistant MQTT bridge
 │   ├── collectors/
 │   │   ├── chrony.py
 │   │   ├── gpsd_client.py
@@ -257,7 +260,8 @@ All configurable parameters with test actions.
 │       ├── satellites.py
 │       ├── system.py
 │       ├── history.py
-│       └── config_api.py
+│       ├── config_api.py
+│       └── display_api.py
 ├── web/                           ← frontend assets
 │   ├── templates/
 │   │   ├── base.html
@@ -267,7 +271,9 @@ All configurable parameters with test actions.
 │   │   ├── satellites.html
 │   │   ├── system.html
 │   │   ├── history.html
-│   │   └── config.html
+│   │   ├── config.html
+│   │   ├── time.html
+│   │   └── time_fullscreen.html
 │   └── static/
 │       ├── css/tabler.min.css
 │       ├── js/tabler.min.js
@@ -277,6 +283,7 @@ All configurable parameters with test actions.
 │   └── stratum1.db
 ├── docs/                          ← documentation
 ├── venv/
+├── mqtt_secrets.json             ← MQTT credentials (chmod 600, not backed up)
 ├── requirements.txt
 └── stratum1-dashboard.service
 ```
@@ -304,6 +311,7 @@ All configurable parameters with test actions.
 | gpsd-py3 | 0.3.0 | gpsd JSON protocol client |
 | psutil | 7.2.2 | System stats |
 | schedule | 1.2.2 | Poller job scheduler |
+| paho-mqtt | 2.2.0 | Home Assistant MQTT bridge (display control) |
 
 ---
 
@@ -368,4 +376,149 @@ All configurable parameters with test actions.
 | v0.2 Draft | OQs resolved. gpsd confirmed. Constellation set: GPS+BeiDou, GLONASS monitored, Galileo not active. Sky plot = custom SVG. |
 | v0.3 Draft | GPIO PPS pin 12 confirmed. Root dispersion threshold revised 10→15µs. Chrony live data captured. |
 | v0.4 Draft | sqlite3 CLI added to prerequisites (not installed by default on Pi OS Bookworm) |
+| v0.6 | GLONASS fix: LC76G split burst behaviour diagnosed and fixed with read_best_sky() in gpsd_client.py. expected_constellations updated to GPS,BeiDou,GLONASS. |
 | v0.5 Final | Project complete. Directory structure updated to final layout. Build order updated with Stage 0. Confirmed package versions. Section 10 (metric reference) added. |
+
+---
+
+## 12. LED Display
+
+### 12.1 Hardware
+
+Two Adafruit HT16K33 Seg7x4 4-digit 7-segment displays on I2C:
+
+| Display | I2C address | Position |
+|---------|------------|---------|
+| Left | 0x71 | Hours:Mins, labels, metric values |
+| Right | 0x70 | Secs:tenths, metric values |
+
+Both share the I2C bus (`dtparam=i2c_arm=on` in `/boot/firmware/config.txt`). Brightness controlled via HT16K33 PWM register (0–15). Python library: `adafruit-circuitpython-ht16k33`.
+
+### 12.2 Display pages (8 total)
+
+All pages, their order, and enabled/disabled state are configurable in `config.display.pages_enabled`. The page name `QUAL` was originally `DISP` — renamed for clarity.
+
+| Page | Left display | Right display | Description |
+|------|-------------|---------------|-------------|
+| TIME | `HH:MM` | `SS:t ` (colon, trailing space) | UTC time - hours:mins / secs.tenths |
+| SYNC | `St N` stratum | `+nXX` offset | NTP stratum / PPS offset (n=ns, u=us, m=ms) |
+| SATS | `SA:XX` used | `XX:XX` used:visible | Satellites used / used:visible |
+| FIX | `F3P1` fix.PDOP | `H1.0` HDOP | Fix mode & PDOP / HDOP |
+| TEMP | `tPXX` temp°C | `FrX.X` freq ppm | CPU temp deg C / frequency correction ppm |
+| ALT | `ALt ` label | `XXXX` metres | GNSS altitude in metres |
+| QUAL | `dPXX` disp µs | `rJXXX` jitter ns | Root dispersion us / RMS jitter ns |
+| DATE | `YYYY` year | `DD:MM` day:month | UTC date - year / day:month |
+
+### 12.3 PPS dot indicator
+
+When `config.display.pps_dot_indicator = true`, the rightmost decimal point of the left display lights when chrony has PPS as current best source (`*` state). Goes dark if PPS lock is lost. Gives instant hardware-level confirmation of timing quality.
+
+### 12.4 7-segment renderable characters
+
+Digits: `0–9`. Letters: `A b C d E F G H I J L n o P r S t U`. Symbols: `-` (minus), `.` (decimal point), `:` (colon between digit 2 and 3). Characters not renderable: `K M N Q R T V W X Y Z`.
+
+Page label design: `SA` (satellites), `tP` (temperature), `Fr` (frequency), `dP` (dispersion), `rJ` (RMS jitter), `F3` (fix mode), `St` (stratum), `ALt` (altitude).
+
+### 12.5 Architecture
+
+`app/display.py` runs as a daemon thread started by `app.py` alongside the poller. Data sourced from `poller.get_latest()` — no duplicate chrony/gpsd calls. EMA smoothers applied to volatile values (offset, altitude, DOP, temperature, frequency) to prevent flicker. Differential hardware updates (only writes changed digits) for further flicker prevention.
+
+### 12.6 Controls
+
+**Keyboard** (terminal/KVM/SSH via `display_ctrl.py`):
+
+| Key | Action |
+|-----|--------|
+| `<` or `,` | Previous page |
+| `>` or `.` | Next page |
+| `s` | Start rotation |
+| `h` | Halt rotation |
+| `[` | Brightness down |
+| `]` | Brightness up |
+| `o` | Toggle on/off |
+| `q` | Quit control script |
+
+Keyboard thread auto-detects TTY — active under KVM/SSH, silently disabled under systemd.
+
+**SSH control script:** `python3 app/display_ctrl.py [--host X --port Y]`
+
+**Web API:** `PUT /api/display {cmd: next|prev|start|stop|on|off|toggle_on|brightness_up|brightness_down|set_brightness|set_page|set_mode}`
+
+**Web UI:** Display widget on Overview page and Display section on Configuration page.
+
+**Home Assistant:** MQTT bridge (`app/display_mqtt.py`) — see 12.10.
+
+### 12.7 Web display widget (Overview page)
+
+Three-row layout in the LED Display card:
+1. ON/OFF button (green=on, red=off) — own line
+2. 7-segment preview (fixed 165px width per display) + controls (‹ ›, rotate toggle green/red, brightness ☼ bars ☀)
+3. Description text for current page
+
+Header: `● LED Display` [page name] [ROT/HLT badge]
+
+The display preview uses split `<span>` elements per digit so the colon renders correctly between digit positions 2 and 3 for all pages.
+
+### 12.8 Configuration
+
+All display settings in `config.display` block, reloaded live without service restart:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| enabled | true | Display on/off. The display thread always starts; false only blanks the LEDs |
+| i2c_addr_left | 113 (0x71) | Left display I2C address |
+| i2c_addr_right | 112 (0x70) | Right display I2C address |
+| brightness | 7 | Normal brightness 0–15 |
+| mode | rotate | `rotate` or `lock` |
+| rotate_interval_seconds | 10 | Seconds per page when rotating |
+| pages_enabled | [all 8] | Ordered list — remove to disable, reorder to change sequence |
+| locked_page | TIME | Page shown when mode=lock |
+| pps_dot_indicator | true | Rightmost decimal = PPS lock status |
+| dim_enabled | false | Enable night dimming |
+| dim_start | 22:00 | Local time to begin dimming |
+| dim_end | 07:00 | Local time to end dimming |
+| dim_brightness | 2 | Brightness during dim window (0=off) |
+
+### 12.9 Known formatting detail — TIME page
+
+The right display of the TIME page sends `SS + tenths + " "` (4 characters) to the Adafruit library. The trailing space is required because the HT16K33 Seg7x4 right-aligns strings shorter than 4 characters, which would shift the colon to the wrong position. Always pass exactly 4 characters to the display.
+
+
+### 12.10 Home Assistant integration (MQTT)
+
+**Goal:** switch the display on/off, set brightness, start/stop rotation, and choose which pages rotate — all from Home Assistant.
+
+**Approach:** MQTT with HA discovery, using HA's Mosquitto add-on (192.168.178.139:1883). Chosen over REST because state is pushed (no polling), HA needs no YAML, and changes from the web or keyboard reach HA immediately.
+
+**Architecture:** `app/display_mqtt.py` runs as a daemon thread started by `app.py` after the display thread.
+- Commands from HA call the same functions as the web API: `display.send_command()` for live actions, `config.save()` for settings.
+- State is read once a second from `display.get_state()` + config and published (retained) only when it changes — no hooks in `display.py`.
+- Last-will message on `stratum1/display/availability` marks entities unavailable if the service stops.
+- Discovery is re-sent when HA's birth message (`homeassistant/status` = `online`) is received.
+
+**Entities (14):** light (on/off + brightness, `brightness_scale: 15`), Brightness number slider 0–15, Rotation switch, Current page select, 8 page-in-rotation switches, Rotation interval number (2–300 s), Night dim active binary sensor.
+
+**Rules:**
+- The last page in the rotation cannot be turned off.
+- Re-enabled pages keep the standard order (`ALL_PAGES`).
+- Selecting a page not in the rotation is ignored.
+- While halted, the held page is re-selected after the page list changes (display.py tracks pages by index).
+
+**Configuration:** `config.mqtt` — `enabled`, `host`, `port`, `discovery_prefix`, `base_topic`. Credentials in `mqtt_secrets.json` (chmod 600), not in `config.json`.
+
+**Dependency:** `paho-mqtt>=2.0` (2.2.0 installed), callback API version 2.
+
+---
+
+## 13. Revision History
+
+| Version | Notes |
+|---------|-------|
+| v0.8 | Home Assistant integration via MQTT (12.10). display.enabled no longer prevents the display thread starting. paho-mqtt dependency added. |
+| v0.7 | LED display feature added. Sections 12.1–12.9 added covering hardware, 8 display pages, PPS dot indicator, architecture, controls, web widget, configuration, and known formatting detail. QUAL page name (renamed from DISP). |
+| v0.6 | GLONASS fix: LC76G split burst behaviour diagnosed and fixed with read_best_sky() in gpsd_client.py. expected_constellations updated to GPS,BeiDou,GLONASS. |
+| v0.5 Final | Project complete. Directory structure updated to final layout. Build order updated with Stage 0. Confirmed package versions. Section 10 (metric reference) added. |
+| v0.4 Draft | sqlite3 CLI added to prerequisites |
+| v0.3 Draft | GPIO PPS pin 12 confirmed. Root dispersion threshold revised 10→15µs. |
+| v0.2 Draft | OQs resolved. gpsd confirmed. Constellation set confirmed. |
+| v0.1 Draft | Initial requirements from design discussion |

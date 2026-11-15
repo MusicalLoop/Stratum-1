@@ -1,0 +1,5 @@
+flask>=3.0
+gpsd-py3>=0.3
+psutil>=5.9
+schedule>=1.2
+paho-mqtt>=2.0

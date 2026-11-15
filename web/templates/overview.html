@@ -138,11 +138,138 @@
   </div>
 </div>
 
+<!-- ── LED Display status widget ──────────────────────────── -->
+<div class="row g-3 mt-0" id="display-widget-row" style="display:none!important">
+  <div class="col-12">
+    <div class="card">
+
+      <!-- Header: title + status indicators only -->
+      <div class="card-header">
+        <h3 class="card-title">
+          <span id="disp-hw-dot" style="font-size:0.65rem;margin-right:4px">●</span>
+          LED Display
+        </h3>
+        <div class="card-options gap-2">
+          <span class="text-muted num" style="font-size:0.75rem" id="disp-page-label">—</span>
+          <span class="badge num" id="disp-rotate-badge" style="font-size:0.68rem">ROT</span>
+        </div>
+      </div>
+
+      <div class="card-body py-3">
+
+        <!-- Row 1: On/Off button on its own line -->
+        <div class="mb-3">
+          <button id="disp-onoff-btn"
+                  onclick="dispCmd('toggle_on')"
+                  style="padding:8px 28px;font-size:1rem;font-weight:700;
+                         border-radius:8px;border:2px solid;cursor:pointer;
+                         transition:all 0.2s;min-width:90px"
+                  title="Toggle display on/off">
+            ON
+          </button>
+        </div>
+
+        <!-- Row 2: display preview + controls on same line -->
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+
+          <!-- 7-segment display preview -->
+          <div style="display:flex;gap:10px;align-items:center">
+            <!-- Left display: split for mid-colon rendering -->
+            <div style="background:#111;border-radius:6px;padding:8px 14px;border:1px solid #333;
+                        font-family:'Courier New',monospace;font-size:1.7rem;font-weight:700;
+                        letter-spacing:0.18em;display:flex;align-items:center;
+                        width:165px;min-width:165px;justify-content:center">
+              <span id="disp-left-d1" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+              <span id="disp-left-d2" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+              <span id="disp-left-colon" style="color:#ff6600;opacity:0.15;margin:0 1px">:</span>
+              <span id="disp-left-d3" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+              <span id="disp-left-d4" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+            </div>
+            <!-- Right display: split for mid-colon rendering -->
+            <div style="background:#111;border-radius:6px;padding:8px 14px;border:1px solid #333;
+                        font-family:'Courier New',monospace;font-size:1.7rem;font-weight:700;
+                        letter-spacing:0.18em;display:flex;align-items:center;
+                        width:165px;min-width:165px;justify-content:center">
+              <span id="disp-right-d1" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+              <span id="disp-right-d2" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+              <span id="disp-right-colon" style="color:#ff6600;opacity:0.15;margin:0 1px">:</span>
+              <span id="disp-right-d3" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+              <span id="disp-right-d4" style="color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.6)">-</span>
+            </div>
+            <!-- PPS indicator -->
+            <div style="display:flex;flex-direction:column;align-items:center;gap:3px">
+              <div id="disp-pps-dot" style="width:12px;height:12px;border-radius:50%;background:#333"></div>
+              <span style="font-size:0.6rem;color:#888;font-weight:600">PPS</span>
+            </div>
+          </div>
+
+          <!-- Prev / Next -->
+          <div style="display:flex;gap:6px">
+            <button onclick="dispCmd('prev')" title="Previous page"
+                    style="width:42px;height:42px;font-size:1.4rem;font-weight:700;
+                           border-radius:8px;border:1px solid var(--tblr-border-color);
+                           background:var(--tblr-card-bg);color:var(--tblr-body-color);
+                           cursor:pointer;display:flex;align-items:center;justify-content:center">
+              &#8249;
+            </button>
+            <button onclick="dispCmd('next')" title="Next page"
+                    style="width:42px;height:42px;font-size:1.4rem;font-weight:700;
+                           border-radius:8px;border:1px solid var(--tblr-border-color);
+                           background:var(--tblr-card-bg);color:var(--tblr-body-color);
+                           cursor:pointer;display:flex;align-items:center;justify-content:center">
+              &#8250;
+            </button>
+          </div>
+
+          <!-- Rotate toggle -->
+          <button id="disp-rotate-btn" onclick="dispToggleRotate()" title="Toggle rotation"
+                  style="width:42px;height:42px;font-size:1.1rem;border-radius:8px;
+                         border:none;cursor:pointer;display:flex;align-items:center;
+                         justify-content:center;transition:background 0.2s">
+            &#9654;
+          </button>
+
+          <!-- Brightness -->
+          <div style="display:flex;align-items:center;gap:6px">
+            <button onclick="dispCmd('brightness_down')" title="Brightness down"
+                    style="width:42px;height:42px;font-size:1.2rem;border-radius:8px;
+                           border:1px solid var(--tblr-border-color);background:var(--tblr-card-bg);
+                           color:var(--tblr-body-color);cursor:pointer;display:flex;
+                           align-items:center;justify-content:center">
+              &#9788;
+            </button>
+            <div style="display:flex;gap:2px;align-items:flex-end" id="disp-brt-bars"></div>
+            <span class="num" style="font-size:0.8rem;min-width:18px;
+                                     color:var(--tblr-body-color)" id="disp-brt-num">—</span>
+            <button onclick="dispCmd('brightness_up')" title="Brightness up"
+                    style="width:42px;height:42px;font-size:1.4rem;border-radius:8px;
+                           border:1px solid var(--tblr-border-color);background:var(--tblr-card-bg);
+                           color:var(--tblr-body-color);cursor:pointer;display:flex;
+                           align-items:center;justify-content:center">
+              &#9728;
+            </button>
+          </div>
+
+        </div>
+
+        <!-- Row 3: metric description -->
+        <div id="disp-description"
+             style="font-size:0.78rem;color:var(--tblr-text-muted);
+                    font-family:'Courier New',monospace;margin-top:4px;
+                    padding-left:2px;min-height:1.2em">
+          —
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
 {% endblock %}
 
 {% block scripts %}
 <script>
-  // ── Sparkline chart instances ────────────────────────────
+  // -- Sparkline chart instances ----------------------------
   let sparkPps  = null;
   let sparkRms  = null;
   let sparkTemp = null;
@@ -174,16 +301,16 @@
     if (sparkTemp) sparkTemp.updateSeries([{ data: toApex(sl.cpu_temp)   }]);
   }
 
-  // ── Render overview data ─────────────────────────────────
+  // -- Render overview data ---------------------------------
   function renderOverview(data) {
     // Status badge
     const badge = document.getElementById('page-status-badge');
     const badgeMap = {
-      green:  ['badge-status-green',   '● OK'],
-      amber:  ['badge-status-amber',   '▲ WARN'],
-      red:    ['badge-status-red',     '✕ ALERT'],
+      green:  ['badge-status-green',   '* OK'],
+      amber:  ['badge-status-amber',   '^ WARN'],
+      red:    ['badge-status-red',     'x ALERT'],
     };
-    const [cls, label] = badgeMap[data.status_badge] || ['badge-status-unknown', '— —'];
+    const [cls, label] = badgeMap[data.status_badge] || ['badge-status-unknown', '-- --'];
     badge.className = 'badge ' + cls + ' me-2';
     badge.textContent = label;
 
@@ -200,59 +327,59 @@
     }
     if (pps.min != null && pps.max != null) {
       document.getElementById('stat-pps-range').textContent =
-        `${pps.min.toFixed(0)} … ${pps.max.toFixed(0)} ${unit}`;
+        `${pps.min.toFixed(0)} ... ${pps.max.toFixed(0)} ${unit}`;
     }
     document.getElementById('detail-pps-mean').textContent =
       pps.value != null
         ? (pps.value >= 0 ? '+' : '') + pps.value.toFixed(1) + ' ' + unit
-        : '—';
+        : '--';
     document.getElementById('detail-pps-range').textContent =
       pps.min != null
         ? pps.min.toFixed(1) + ' / ' + pps.max.toFixed(1) + ' ' + unit
-        : '—';
+        : '--';
 
     // Jitter
     const jitter = data.jitter || {};
     document.getElementById('stat-jitter').textContent =
-      jitter.value != null ? parseFloat(jitter.value).toFixed(1) : '—';
+      jitter.value != null ? parseFloat(jitter.value).toFixed(1) : '--';
 
     // GNSS fix
     const fix = data.fix || {};
     document.getElementById('stat-fix-mode').textContent =
-      fix.mode_name || '—';
+      fix.mode_name || '--';
     document.getElementById('stat-sats').textContent =
       (fix.sats_used != null && fix.sats_visible != null)
         ? `${fix.sats_used} / ${fix.sats_visible} sats`
-        : '—';
+        : '--';
     document.getElementById('stat-hdop').textContent =
-      fix.hdop != null ? `HDOP ${fix.hdop.toFixed(1)}` : 'HDOP —';
+      fix.hdop != null ? `HDOP ${fix.hdop.toFixed(1)}` : 'HDOP --';
 
     // Stratum
     document.getElementById('stat-stratum').textContent =
-      data.stratum != null ? data.stratum : '—';
+      data.stratum != null ? data.stratum : '--';
     document.getElementById('stat-ref-label').textContent =
-      data.reference_label || '—';
+      data.reference_label || '--';
     document.getElementById('stat-leap').textContent =
-      data.leap_status || '—';
+      data.leap_status || '--';
     document.getElementById('detail-ref').textContent =
-      data.reference_label || '—';
+      data.reference_label || '--';
     document.getElementById('detail-leap').textContent =
-      data.leap_status || '—';
+      data.leap_status || '--';
 
     // System
     const sys = data.system || {};
     document.getElementById('stat-cpu-temp').textContent =
-      sys.cpu_temp_c != null ? sys.cpu_temp_c.toFixed(1) : '—';
+      sys.cpu_temp_c != null ? sys.cpu_temp_c.toFixed(1) : '--';
     document.getElementById('stat-uptime').textContent =
-      sys.uptime_str || '—';
+      sys.uptime_str || '--';
     document.getElementById('stat-hostname').textContent =
-      sys.hostname || '—';
+      sys.hostname || '--';
     document.getElementById('stat-ip').textContent =
-      sys.ip_address || '—';
+      sys.ip_address || '--';
     document.getElementById('detail-mem').textContent =
-      sys.mem_usage_pct != null ? sys.mem_usage_pct.toFixed(1) + ' %' : '—';
+      sys.mem_usage_pct != null ? sys.mem_usage_pct.toFixed(1) + ' %' : '--';
     document.getElementById('detail-disk').textContent =
-      sys.disk_usage_pct != null ? sys.disk_usage_pct.toFixed(1) + ' %' : '—';
+      sys.disk_usage_pct != null ? sys.disk_usage_pct.toFixed(1) + ' %' : '--';
 
     // Alerts panel
     renderAlerts(data);
@@ -274,7 +401,7 @@
                       msg: `PPS offset ${pps.value.toFixed(1)} ${pps.unit}` });
       if (sys.cpu_temp_c != null && sys.cpu_temp_c >= 70)
         alerts.push({ level: 'amber',
-                      msg: `CPU temp ${sys.cpu_temp_c.toFixed(1)} °C` });
+                      msg: `CPU temp ${sys.cpu_temp_c.toFixed(1)}  degC` });
       if (sys.disk_usage_pct != null && sys.disk_usage_pct >= 80)
         alerts.push({ level: 'amber',
                       msg: `Disk ${sys.disk_usage_pct.toFixed(1)} %` });
@@ -296,7 +423,7 @@
     `).join('');
   }
 
-  // ── Polling loop ─────────────────────────────────────────
+  // -- Polling loop -----------------------------------------
   let firstLoad = true;
 
   async function refresh() {
@@ -321,5 +448,117 @@
   // Initial load then poll
   refresh();
   setInterval(refresh, {{ refresh_interval }} * 1000);
+
+  // -- Display widget ---------------------------------------
+  // Page descriptions -- shown under the display preview
+  const DISP_DESCRIPTIONS = {
+    TIME: 'UTC time - hours:mins / secs.tenths',
+    SYNC: 'NTP stratum / PPS offset (n=ns, u=us, m=ms)',
+    SATS: 'Satellites used / used:visible',
+    FIX:  'Fix mode & PDOP / HDOP',
+    TEMP: 'CPU temp deg C / frequency correction ppm',
+    ALT:  'GNSS altitude in metres',
+    QUAL: 'Root dispersion us / RMS jitter ns',
+    DATE: 'UTC date - year / day:month',
+  };
+
+  let _dispRotating = true;
+
+  function _setDigits(prefix, txt, colonOn, displayOn) {
+    const t = (txt || '----').padEnd(4);
+    const col  = displayOn ? '#ff6600' : '#442200';
+    const glow = displayOn ? '0 0 8px rgba(255,102,0,0.6)' : 'none';
+    const cOp  = (colonOn && displayOn) ? '1' : '0.15';
+    ['d1','d2','d3','d4'].forEach((id, i) => {
+      const el = document.getElementById(prefix + id);
+      if (el) { el.textContent = t[i]; el.style.color = col; el.style.textShadow = glow; }
+    });
+    const colon = document.getElementById(prefix + 'colon');
+    if (colon) colon.style.opacity = cOp;
+  }
+
+  async function refreshDisplay() {
+    try {
+      const resp = await fetch('/api/display');
+      if (!resp.ok) return;
+      const d = await resp.json();
+
+      const row = document.getElementById('display-widget-row');
+      if (d.hardware_ok) {
+        row.style.setProperty('display', 'block', 'important');
+      } else { return; }
+
+      const on = d.display_on;
+      _dispRotating = d.rotating;
+
+      // Header
+      const hwDot = document.getElementById('disp-hw-dot');
+      hwDot.style.color = '#2fb344';
+      document.getElementById('disp-page-label').textContent = d.page_name || '--';
+      const rotBadge = document.getElementById('disp-rotate-badge');
+      rotBadge.textContent = d.rotating ? 'ROT' : 'HLT';
+      rotBadge.className = 'badge num ' + (d.rotating ? 'bg-blue-lt' : 'bg-secondary-lt');
+
+      // Display digits -- split rendering for correct mid-colon position
+      _setDigits('disp-left-',  d.left_txt,  d.left_colon,  on);
+      _setDigits('disp-right-', d.right_txt, d.right_colon, on);
+
+      // PPS dot
+      const ppsDot = document.getElementById('disp-pps-dot');
+      ppsDot.style.background = d.pps_locked ? '#2fb344' : '#444';
+      ppsDot.style.boxShadow  = d.pps_locked ? '0 0 6px rgba(47,179,68,0.7)' : 'none';
+
+      // Brightness bars
+      const brtBars = document.getElementById('disp-brt-bars');
+      const brt = d.brightness || 0;
+      brtBars.innerHTML = Array.from({length: 16}, (_, i) =>
+        `<div style="width:4px;height:${8+i}px;border-radius:1px;
+                     background:${i < brt ? '#ff6600' : '#333'}"></div>`
+      ).join('');
+      document.getElementById('disp-brt-num').textContent = brt;
+
+      // On/Off button
+      const onoffBtn = document.getElementById('disp-onoff-btn');
+      if (onoffBtn) {
+        onoffBtn.textContent     = on ? 'ON' : 'OFF';
+        onoffBtn.style.background  = on ? '#2fb344' : '#d63939';
+        onoffBtn.style.color       = '#ffffff';
+        onoffBtn.style.borderColor = on ? '#2fb344' : '#d63939';
+      }
+
+      // Rotate toggle
+      const rotBtn = document.getElementById('disp-rotate-btn');
+      if (rotBtn) {
+        rotBtn.innerHTML        = d.rotating ? '&#9646;&#9646;' : '&#9654;';
+        rotBtn.style.background = d.rotating ? '#2fb344' : '#d63939';
+        rotBtn.style.color      = '#ffffff';
+        rotBtn.title = d.rotating ? 'Halt rotation' : 'Start rotation';
+      }
+
+      // Description
+      const desc = document.getElementById('disp-description');
+      if (desc) desc.textContent = DISP_DESCRIPTIONS[d.page_name] || '';
+
+    } catch(e) { /* silent */ }
+  }
+
+  function dispToggleRotate() {
+    dispCmd(_dispRotating ? 'stop' : 'start');
+  }
+
+  async function dispCmd(cmd) {
+    try {
+      await fetch('/api/display', {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({cmd: cmd})
+      });
+      setTimeout(refreshDisplay, 200);
+    } catch(e) { console.error('dispCmd error:', e); }
+  }
+
+  refreshDisplay();
+  setInterval(refreshDisplay, 2000);
 </script>
+
 {% endblock %}

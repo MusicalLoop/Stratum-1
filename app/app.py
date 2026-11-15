@@ -45,13 +45,14 @@ app = Flask(
 
 # ── Register API blueprints ───────────────────────────────────────────────────
 
-from api.overview   import bp as overview_bp
-from api.chrony     import bp as chrony_bp
-from api.gnss       import bp as gnss_bp
-from api.satellites import bp as satellites_bp
-from api.system     import bp as system_bp
-from api.history    import bp as history_bp
-from api.config_api import bp as config_bp
+from api.overview    import bp as overview_bp
+from api.chrony      import bp as chrony_bp
+from api.gnss        import bp as gnss_bp
+from api.satellites  import bp as satellites_bp
+from api.system      import bp as system_bp
+from api.history     import bp as history_bp
+from api.config_api  import bp as config_bp
+from api.display_api import bp as display_bp
 
 app.register_blueprint(overview_bp)
 app.register_blueprint(chrony_bp)
@@ -60,6 +61,7 @@ app.register_blueprint(satellites_bp)
 app.register_blueprint(system_bp)
 app.register_blueprint(history_bp)
 app.register_blueprint(config_bp)
+app.register_blueprint(display_bp)
 
 # ── Page routes ───────────────────────────────────────────────────────────────
 
@@ -92,6 +94,14 @@ def page_system():
 def page_history():
     return render_template("history.html", **_template_context())
 
+@app.route("/time")
+def page_time():
+    return render_template("time.html", **_template_context())
+
+@app.route("/time_fullscreen")
+def page_time_fullscreen():
+    return render_template("time_fullscreen.html", **_template_context())
+
 @app.route("/config")
 def page_config():
     return render_template("config.html", **_template_context())
@@ -100,10 +110,11 @@ def page_config():
 def _template_context():
     """Variables available to all templates."""
     return {
-        "site_name":    config.get("site_name", "Stratum-1 Dashboard"),
-        "hostname":     config.get("hostname", ""),
-        "default_theme": config.get("default_theme", "system"),
+        "site_name":       config.get("site_name", "Stratum-1 Dashboard"),
+        "hostname":        config.get("hostname", ""),
+        "default_theme":   config.get("default_theme", "system"),
         "refresh_interval": config.get("ui_refresh_interval_seconds", 10),
+        "clock_timezone":  config.get("clock_timezone", "UTC"),
     }
 
 
@@ -146,6 +157,14 @@ def create_app():
 
     poller.start()
     logger.info("Poller started")
+
+    # Start LED display thread if display hardware is enabled in config
+    import display as _display
+    _display.start()
+
+    # Start Home Assistant MQTT bridge for the display (if enabled in config)
+    import display_mqtt as _display_mqtt
+    _display_mqtt.start()
 
     return app
 

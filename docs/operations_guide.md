@@ -1,6 +1,6 @@
 # Stratum-1 Dashboard — Operations Guide
 
-**Version:** v1.0  
+**Version:** v1.3  
 **Hardware:** Raspberry Pi 5 — PowerPi  
 **Install path:** /opt/stratum1-dashboard  
 **Dashboard URL:** http://PowerPi:8080/  
@@ -66,7 +66,7 @@
 - **Circle size:** proportional to SNR (larger = stronger signal)
 - Green = GPS · Orange = BeiDou · Blue = GLONASS · Purple = Galileo
 
-> GLONASS appears intermittently. BeiDou is often visible but shows 0 used — both are normal.
+> GLONASS (blue circles) appears consistently after the read_best_sky() fix — typically 8–9 visible, 2–3 used. BeiDou is visible but shows 0 used — normal when GPS+GLONASS geometry is sufficient.
 
 ### 2.4 System Health — temp/frequency chart
 
@@ -324,7 +324,8 @@ journalctl -u stratum1-dashboard \
 ### GNSS module (LC76G / Waveshare Pico-GPS-L76X HAT)
 
 - Command interface: **disabled** — module is read-only
-- Active constellations: GPS, BeiDou, GLONASS (intermittent)
+- Active constellations: GPS, BeiDou, GLONASS (all consistently present after read_best_sky() fix)
+- LC76G split burst: sends GPS+BeiDou and GLONASS in separate NMEA groups per cycle → gpsd emits alternating 13-sat and 21-sat SKY objects → fixed by reading 3 SKY messages and returning the most complete
 - gpsd: `/dev/serial0`, port 2947, flags `-G -n -b`
 
 ### Chrony
@@ -342,4 +343,182 @@ journalctl -u stratum1-dashboard \
 
 | Version | Notes |
 |---------|-------|
+| v1.1 | GLONASS fix documented. read_best_sky() in gpsd_client.py. Dashboard now shows ~24 satellites across GPS+BeiDou+GLONASS consistently. |
 | v1.0 | Initial release. All seven dashboard pages verified. systemd service confirmed with auto-restart on reboot. PowerPi / Raspberry Pi 5 / LC76G / GPIO 12 PPS. |
+
+---
+
+## 11. LED Display Operations
+
+### 11.1 Quick reference
+
+| Task | Method |
+|------|--------|
+| Check display is running | Overview page → LED Display card (green dot) |
+| Check display thread | `journalctl -u stratum1-dashboard -n 20 \| grep display` |
+| Keyboard control (SSH) | `python3 app/display_ctrl.py` |
+| Web control | Overview page → LED Display card |
+| Full display settings | `http://PowerPi:8080/config` → LED Display section |
+| Home Assistant control | Settings → Devices & services → MQTT → PowerPi Display (see Section 12) |
+| Set brightness | ☼/☀ buttons in widget, or Config page brightness slider |
+| Change page order | Config page → Page rotation order checkboxes/arrows |
+| Toggle a page off | Config page → uncheck the page |
+| Night dimming | Config page → Night dimming section |
+
+### 11.2 Display pages and what they show
+
+| Page | Left | Right | Description |
+|------|------|-------|-------------|
+| TIME | `21:33` HH:MM | `41:5` SS:tenths | UTC time |
+| SYNC | `St 1` | `+n42` | Stratum / PPS offset |
+| SATS | `SA:10` | `10:21` | Sats used / used:visible |
+| FIX | `F3P1` | `H1.0` | Fix mode & PDOP / HDOP |
+| TEMP | `tP48` | `Fr5.1` | CPU temp / freq correction ppm |
+| ALT | `ALt ` | ` 084` | GNSS altitude metres |
+| QUAL | `dP11` | `rJ309` | Root dispersion µs / RMS jitter ns |
+| DATE | `2026` | `15:05` | Year / day:month |
+
+### 11.3 PPS dot indicator
+
+The rightmost decimal point of the left display lights green when chrony has PPS as current best source. Goes dark if PPS lock is lost. This is the fastest visual indicator of timing health — visible at a glance without opening a browser.
+
+### 11.4 Rotation vs halt
+
+- **Rotate** (green ▶ button / `s` key): pages advance automatically every `rotate_interval_seconds`
+- **Halt** (red ⏸ button / `h` key): stays on current page. Next/prev still work to navigate manually. Current page saved to config so it persists across restarts.
+- Pressing next/prev while rotating advances immediately and resets the auto-advance timer.
+
+### 11.5 Brightness
+
+Normal brightness (0–15) is separate from dim brightness. Adjusting normal brightness never affects the dim level and vice versa. Brightness 0 is effectively off.
+
+After a fresh install brightness defaults to 7. If the display appears at wrong brightness after a restart, use the ☀ button in the widget or set via Config page.
+
+### 11.6 Night dimming
+
+When `dim_enabled = true`, the display automatically reduces to `dim_brightness` between `dim_start` and `dim_end` local time. The overnight window (e.g. 22:00–07:00) is handled correctly — the display dims at 22:00 and restores at 07:00. Setting `dim_brightness = 0` turns the display off completely during the window.
+
+### 11.7 SSH keyboard control
+
+When running as a systemd service (no TTY), keyboard control via the main process is disabled. Use the control script from any SSH session:
+
+```bash
+python3 app/display_ctrl.py
+# Same keys as physical KVM: < > s h [ ] o q
+```
+
+The script connects to the Flask API over HTTP — it can also be run from any machine on the network:
+
+```bash
+python3 app/display_ctrl.py --host 192.168.178.124 --port 8080
+```
+
+### 11.8 If the display is blank
+
+Check in order:
+1. **Is the display thread running?**
+   ```bash
+   curl -s http://localhost:8080/api/display | python3 -m json.tool | grep -E "running|hardware_ok|display_on"
+   ```
+   All three should be `true`.
+
+2. **Is it in dim mode?**
+   Check `dim_active` in the API response, or look at the Config page dimming schedule.
+
+3. **Was the display turned off via web/keyboard?**
+   `display_on` will be `false`. Press ON button in widget or `o` key in control script.
+
+4. **Is brightness 0?**
+   `brightness` will be `0`. Use ☀ button or set via Config page.
+
+5. **Hardware not detected?**
+   `hardware_ok` will be `false`. Check I2C:
+   ```bash
+   sudo i2cdetect -y 1
+   # Should show 70 and 71
+   ```
+
+### 11.9 Known behaviour — Jinja2 template cache
+
+Flask caches compiled templates in memory. After updating any `.html` file in `web/templates/`, the service **must be restarted** for changes to take effect:
+
+```bash
+sudo systemctl restart stratum1-dashboard
+```
+
+Simply copying a new file to disk is not sufficient. This applies to all template changes, not just display-related ones.
+
+---
+
+## 12. Home Assistant Control (MQTT)
+
+The display appears in Home Assistant as the device **PowerPi Display** (Settings → Devices & services → MQTT). Every control goes through the same code path as the web dashboard, so HA, the web page and the keyboard always agree.
+
+### 12.1 Entities
+
+| Entity | Type | Purpose |
+|--------|------|---------|
+| `light.powerpi_display` | Light | Display on/off; brightness in the pop-up (click the name) |
+| `number.powerpi_display_brightness` | Slider 0–15 | Brightness, directly on the device page |
+| `switch.powerpi_display_rotation` | Switch | On = rotate; Off = hold the current page |
+| `select.powerpi_display_current_page` | Select | Jump to a page in the rotation |
+| `switch.powerpi_display_rotate_<page>` ×8 | Switch (config) | Include/exclude TIME, SYNC, SATS, FIX, TEMP, ALT, QUAL, DATE |
+| `number.powerpi_display_rotation_interval` | Number (config) | Seconds per page, 2–300 |
+| `binary_sensor.powerpi_display_night_dim_active` | Sensor (diagnostic) | On during the night dim window |
+
+### 12.2 Behaviour
+
+- **Brightness vs night dimming** — HA sets the *normal* brightness. Inside the dim window the LEDs stay at `dim_brightness`; the new level shows when the window ends. "Night dim active" shows why.
+- **Last page** — turning off the only page left in the rotation is refused; the HA switch flips back on.
+- **Page order** — re-enabled pages return to the standard order, not the end of the list.
+- **Current page** — choosing a page that is not in the rotation is ignored and the select reverts.
+- **Held page** — while rotation is off, removing an earlier page keeps the held page on screen.
+- **Unavailable** — if the dashboard service stops, the broker's last-will message marks all entities unavailable.
+- **HA restart** — the bridge re-sends discovery when HA comes back online.
+
+### 12.3 Topics
+
+| Topic | Use |
+|-------|-----|
+| `stratum1/display/state` | Retained JSON state (all entities read this) |
+| `stratum1/display/availability` | `online` / `offline` |
+| `stratum1/display/<control>/set` | Commands: `power`, `brightness`, `rotation`, `page/<PAGE>`, `current_page`, `interval` |
+| `homeassistant/<component>/powerpi_display/<id>/config` | Retained discovery configs |
+
+### 12.4 Watch commands arrive (PowerPi)
+
+```bash
+journalctl -u stratum1-dashboard -f -o cat | grep --line-buffered -E "MQTT|Traceback|Error"
+```
+
+### 12.5 Troubleshooting
+
+| Symptom | Check |
+|---------|-------|
+| Entities unavailable | `systemctl is-active stratum1-dashboard`; log for `MQTT connected` |
+| `MQTT connect failed: Not authorized` | Password in `mqtt_secrets.json` matches the HA `powerpi` user; re-run the login test (Setup Guide §11.6) |
+| `MQTT host not set` / `disabled in config` | `mqtt` block in `data/config.json` |
+| `paho-mqtt not installed` | `/opt/stratum1-dashboard/venv/bin/pip install "paho-mqtt>=2.0"` |
+| Entities missing in HA | MQTT discovery enabled (Setup Guide §11.1); restart the service to re-send discovery |
+| HA IP changed | Update `mqtt.host` in `data/config.json`, restart the service |
+
+### 12.6 Changing the MQTT password
+
+1. Change the `powerpi` user's password in HA (Settings → People).
+2. On PowerPi: `vi /opt/stratum1-dashboard/mqtt_secrets.json`, update `password`, save.
+3. `sudo systemctl restart stratum1-dashboard` and check for `MQTT connected`.
+
+### 12.7 HA history growth
+
+HA records every page change (about 8,600 a day at a 10-second interval). To stop recording it, exclude `select.powerpi_display_current_page` from the HA recorder.
+
+---
+
+## 13. Revision History
+
+| Version | Notes |
+|---------|-------|
+| v1.3 | Home Assistant control via MQTT added (Section 12). Entities, behaviour, topics, troubleshooting, password change, HA history note. |
+| v1.2 | LED display operations added (Section 11). Display pages reference, PPS dot indicator, rotation/halt behaviour, brightness, night dimming, SSH control, blank display diagnosis, Jinja2 cache note. |
+| v1.1 | GLONASS fix documented. read_best_sky() in gpsd_client.py. |
+| v1.0 | Initial release. All seven dashboard pages verified. systemd service confirmed. |

@@ -226,6 +226,160 @@
   </div>
 </div>
 
+<!-- ── LED Display ───────────────────────────────────────── -->
+<div class="card mb-3" id="display-config-card">
+  <div class="card-header">
+    <h3 class="card-title">
+      <span id="cfg-disp-dot" style="font-size:0.65rem;margin-right:4px;color:#444">●</span>
+      LED Display
+    </h3>
+    <div class="card-options">
+      <span class="text-muted" style="font-size:0.75rem" id="cfg-disp-status">Loading…</span>
+    </div>
+  </div>
+  <div class="card-body">
+
+    <!-- Live display preview -->
+    <div class="mb-3 p-3" style="background:#0f0f0f;border-radius:8px;display:inline-flex;gap:12px;align-items:center">
+      <div style="background:#111;border-radius:4px;padding:6px 12px;border:1px solid #333;
+                  width:130px;min-width:130px;text-align:center">
+        <span id="cfg-left-txt"
+              style="font-family:'Courier New',monospace;font-size:1.4rem;font-weight:700;
+                     letter-spacing:0.15em;color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.5)">----</span>
+      </div>
+      <div style="background:#111;border-radius:4px;padding:6px 12px;border:1px solid #333;
+                  width:130px;min-width:130px;text-align:center">
+        <span id="cfg-right-txt"
+              style="font-family:'Courier New',monospace;font-size:1.4rem;font-weight:700;
+                     letter-spacing:0.15em;color:#ff6600;text-shadow:0 0 8px rgba(255,102,0,0.5)">----</span>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+        <div id="cfg-pps-dot" style="width:8px;height:8px;border-radius:50%;background:#333"></div>
+        <span style="font-size:0.58rem;color:#555">PPS</span>
+      </div>
+    </div>
+
+    <div class="row g-3 mt-1">
+
+      <!-- Enable / Mode -->
+      <div class="col-12 col-md-3">
+        <label class="form-label">Display</label>
+        <select class="form-select" id="disp-enabled" onchange="saveDispConfig()">
+          <option value="true">Enabled</option>
+          <option value="false">Disabled</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label">Mode</label>
+        <select class="form-select" id="disp-mode" onchange="saveDispConfig()">
+          <option value="rotate">Rotate</option>
+          <option value="lock">Lock on page</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label">Locked page</label>
+        <select class="form-select num" id="disp-locked-page" onchange="saveDispConfig()">
+          <option>TIME</option><option>SYNC</option><option>SATS</option>
+          <option>FIX</option><option>TEMP</option><option>ALT</option>
+          <option>DISP</option><option>DATE</option>
+        </select>
+        <small class="text-muted">Shown when mode = lock</small>
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label">Rotation interval (s)</label>
+        <input type="number" class="form-control num" id="disp-interval" min="2" max="60"
+               onchange="saveDispConfig()">
+      </div>
+
+      <!-- Brightness -->
+      <div class="col-12 col-md-6">
+        <label class="form-label d-flex justify-content-between">
+          Normal brightness
+          <span class="num text-muted" id="disp-brt-val">7</span>
+        </label>
+        <input type="range" class="form-range" id="disp-brightness"
+               min="0" max="15" step="1"
+               oninput="document.getElementById('disp-brt-val').textContent=this.value"
+               onchange="saveDispConfig()">
+        <div class="d-flex justify-content-between">
+          <small class="text-muted">Off</small>
+          <small class="text-muted">Max</small>
+        </div>
+      </div>
+
+      <!-- PPS dot -->
+      <div class="col-12 col-md-3">
+        <label class="form-label">PPS lock indicator</label>
+        <select class="form-select" id="disp-pps-indicator" onchange="saveDispConfig()">
+          <option value="true">Enabled (rightmost decimal dot)</option>
+          <option value="false">Disabled</option>
+        </select>
+        <small class="text-muted">Lights when PPS is current best source</small>
+      </div>
+
+    </div>
+
+    <!-- Page order -->
+    <div class="mt-3">
+      <label class="form-label">Page rotation order</label>
+      <small class="text-muted d-block mb-2">Uncheck to disable a page. Drag to reorder (or use arrows).</small>
+      <div id="disp-pages-list" class="d-flex flex-wrap gap-2">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+
+    <!-- Dim schedule -->
+    <hr class="my-3">
+    <div class="row g-3">
+      <div class="col-12">
+        <div class="d-flex align-items-center gap-2">
+          <label class="form-label mb-0">Night dimming</label>
+          <select class="form-select form-select-sm w-auto" id="disp-dim-enabled" onchange="saveDispConfig()">
+            <option value="false">Disabled</option>
+            <option value="true">Enabled</option>
+          </select>
+        </div>
+      </div>
+      <div class="col-12 col-md-3" id="dim-settings">
+        <label class="form-label">Dim from</label>
+        <input type="time" class="form-control num" id="disp-dim-start" onchange="saveDispConfig()">
+      </div>
+      <div class="col-12 col-md-3" id="dim-settings2">
+        <label class="form-label">Dim until</label>
+        <input type="time" class="form-control num" id="disp-dim-end" onchange="saveDispConfig()">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label d-flex justify-content-between">
+          Dim brightness
+          <span class="num text-muted" id="disp-dim-brt-val">2</span>
+        </label>
+        <input type="range" class="form-range" id="disp-dim-brightness"
+               min="0" max="15" step="1"
+               oninput="document.getElementById('disp-dim-brt-val').textContent=this.value"
+               onchange="saveDispConfig()">
+        <div class="d-flex justify-content-between">
+          <small class="text-muted">Off (0)</small>
+          <small class="text-muted">Max (15)</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick controls -->
+    <hr class="my-3">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <span class="text-muted" style="font-size:0.8rem">Quick control:</span>
+      <button class="btn btn-sm btn-outline-secondary" onclick="dispQuick('prev')">&#8249; Prev</button>
+      <button class="btn btn-sm btn-outline-secondary" onclick="dispQuick('next')">Next &#8250;</button>
+      <button class="btn btn-sm btn-outline-secondary" onclick="dispQuick('start')">&#9654; Rotate</button>
+      <button class="btn btn-sm btn-outline-secondary" onclick="dispQuick('stop')">&#9646;&#9646; Halt</button>
+      <button class="btn btn-sm btn-outline-secondary" onclick="dispQuick('toggle_on')" id="cfg-onoff-btn">On/Off</button>
+      <button class="btn btn-sm btn-outline-secondary" onclick="dispQuick('brightness_up')">Brt +</button>
+      <button class="btn btn-sm btn-outline-secondary" onclick="dispQuick('brightness_down')">Brt −</button>
+    </div>
+
+  </div>
+</div>
+
 <!-- ── Save / Reset ───────────────────────────────────────── -->
 <div class="d-flex gap-2 mb-4">
   <button type="button" class="btn btn-primary" onclick="saveConfig()">
@@ -389,5 +543,169 @@
   }
 
   loadConfig();
+  loadDispConfig();
+  setInterval(refreshDispPreview, 2000);
+
+  // ── Display config ───────────────────────────────────────
+  const ALL_DISP_PAGES = ["TIME","SYNC","SATS","FIX","TEMP","ALT","QUAL","DATE"];
+
+  async function loadDispConfig() {
+    try {
+      const [cfgR, stateR] = await Promise.all([
+        fetch('/api/display/config'),
+        fetch('/api/display')
+      ]);
+      const cfg   = await cfgR.json();
+      const state = await stateR.json();
+
+      // Hardware status
+      const dot = document.getElementById('cfg-disp-dot');
+      const statusEl = document.getElementById('cfg-disp-status');
+      if (state.hardware_ok) {
+        dot.style.color = '#2fb344';
+        statusEl.textContent = `Running — ${state.page_name || ''}`;
+      } else {
+        dot.style.color = '#d63939';
+        statusEl.textContent = 'Hardware not detected';
+      }
+
+      // Form values
+      document.getElementById('disp-enabled').value   = String(cfg.enabled !== false);
+      document.getElementById('disp-mode').value      = cfg.mode || 'rotate';
+      document.getElementById('disp-locked-page').value = cfg.locked_page || 'TIME';
+      document.getElementById('disp-interval').value  = cfg.rotate_interval_seconds || 10;
+      document.getElementById('disp-brightness').value = cfg.brightness ?? 7;
+      document.getElementById('disp-brt-val').textContent = cfg.brightness ?? 7;
+      document.getElementById('disp-pps-indicator').value = String(cfg.pps_dot_indicator !== false);
+      document.getElementById('disp-dim-enabled').value   = String(cfg.dim_enabled === true);
+      document.getElementById('disp-dim-start').value     = cfg.dim_start || '22:00';
+      document.getElementById('disp-dim-end').value       = cfg.dim_end   || '07:00';
+      document.getElementById('disp-dim-brightness').value = cfg.dim_brightness ?? 2;
+      document.getElementById('disp-dim-brt-val').textContent = cfg.dim_brightness ?? 2;
+
+      // Build page order list
+      buildPageList(cfg.pages_enabled || ALL_DISP_PAGES);
+
+      // Update preview
+      updateDispPreview(state);
+    } catch(e) {
+      document.getElementById('cfg-disp-status').textContent = 'Error loading display config';
+    }
+  }
+
+  function buildPageList(enabledPages) {
+    const container = document.getElementById('disp-pages-list');
+    // Ordered: enabled pages first (in order), then disabled pages at end
+    const disabled = ALL_DISP_PAGES.filter(p => !enabledPages.includes(p));
+    const ordered  = [...enabledPages, ...disabled];
+
+    container.innerHTML = ordered.map(page => {
+      const active = enabledPages.includes(page);
+      const pos    = active ? enabledPages.indexOf(page) + 1 : '—';
+      return `
+        <div class="d-flex align-items-center gap-1 border rounded px-2 py-1"
+             style="background:${active ? 'var(--tblr-card-bg)' : 'var(--tblr-bg-surface-secondary)'}"
+             id="page-item-${page}">
+          <input type="checkbox" class="form-check-input m-0"
+                 id="page-chk-${page}" ${active ? 'checked' : ''}
+                 onchange="togglePage('${page}')">
+          <span class="num fw-semibold" style="font-size:0.8rem;min-width:36px">${page}</span>
+          <span class="text-muted num" style="font-size:0.7rem">${pos}</span>
+          <button class="btn btn-xs btn-ghost-secondary p-0 px-1"
+                  onclick="movePage('${page}',-1)" title="Move earlier" ${pos === 1 || !active ? 'disabled' : ''}>↑</button>
+          <button class="btn btn-xs btn-ghost-secondary p-0 px-1"
+                  onclick="movePage('${page}',+1)" title="Move later"
+                  ${pos === enabledPages.length || !active ? 'disabled' : ''}>↓</button>
+        </div>`;
+    }).join('');
+  }
+
+  function getEnabledPages() {
+    return ALL_DISP_PAGES.filter(p => {
+      const chk = document.getElementById('page-chk-' + p);
+      return chk && chk.checked;
+    });
+  }
+
+  function togglePage(page) {
+    const enabled = getEnabledPages();
+    buildPageList(enabled);
+    saveDispConfig();
+  }
+
+  function movePage(page, dir) {
+    let enabled = getEnabledPages();
+    const idx = enabled.indexOf(page);
+    if (idx < 0) return;
+    const newIdx = idx + dir;
+    if (newIdx < 0 || newIdx >= enabled.length) return;
+    [enabled[idx], enabled[newIdx]] = [enabled[newIdx], enabled[idx]];
+    buildPageList(enabled);
+    saveDispConfig();
+  }
+
+  async function saveDispConfig() {
+    const data = {
+      enabled:                  document.getElementById('disp-enabled').value === 'true',
+      mode:                     document.getElementById('disp-mode').value,
+      locked_page:              document.getElementById('disp-locked-page').value,
+      rotate_interval_seconds:  parseInt(document.getElementById('disp-interval').value) || 10,
+      brightness:               parseInt(document.getElementById('disp-brightness').value),
+      pps_dot_indicator:        document.getElementById('disp-pps-indicator').value === 'true',
+      dim_enabled:              document.getElementById('disp-dim-enabled').value === 'true',
+      dim_start:                document.getElementById('disp-dim-start').value,
+      dim_end:                  document.getElementById('disp-dim-end').value,
+      dim_brightness:           parseInt(document.getElementById('disp-dim-brightness').value),
+      pages_enabled:            getEnabledPages(),
+    };
+    try {
+      await fetch('/api/display/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(data)
+      });
+      setTimeout(loadDispConfig, 400);
+    } catch(e) {}
+  }
+
+  async function dispQuick(cmd) {
+    try {
+      await fetch('/api/display', {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({cmd: cmd})
+      });
+      setTimeout(loadDispConfig, 300);
+    } catch(e) { console.error('dispQuick error:', e); }
+  }
+
+  async function refreshDispPreview() {
+    try {
+      const resp = await fetch('/api/display');
+      if (!resp.ok) return;
+      updateDispPreview(await resp.json());
+    } catch(e) {}
+  }
+
+  function updateDispPreview(state) {
+    if (!state.hardware_ok) return;
+    const on  = state.display_on;
+    const col = on ? '#ff6600' : '#442200';
+    const glow = on ? '0 0 8px rgba(255,102,0,0.5)' : 'none';
+
+    const lt = document.getElementById('cfg-left-txt');
+    const rt = document.getElementById('cfg-right-txt');
+    lt.textContent = (state.left_txt  || '----').padEnd(4);
+    rt.textContent = (state.right_txt || '----').padEnd(4);
+    lt.style.color = rt.style.color = col;
+    lt.style.textShadow = rt.style.textShadow = glow;
+
+    const ppsDot = document.getElementById('cfg-pps-dot');
+    ppsDot.style.background = state.pps_locked ? '#2fb344' : '#333';
+    ppsDot.style.boxShadow  = state.pps_locked ? '0 0 5px rgba(47,179,68,0.7)' : 'none';
+
+    document.getElementById('cfg-disp-status').textContent =
+      `${state.rotating ? 'Rotating' : 'Halted'} — ${state.page_name || ''} | Brt ${state.brightness}`;
+  }
 </script>
 {% endblock %}
