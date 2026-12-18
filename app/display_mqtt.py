@@ -15,6 +15,9 @@ Entities created in Home Assistant
     number         Rotation interval      seconds per page (2-300)
     binary_sensor  Night dim active       read-only, true inside dim window
 
+The same connection also carries the "PowerPi Timing" sensors
+(timing_mqtt.py) through the _timing() hooks below.
+
 Control path
 ------------
 Commands from HA go through exactly the same calls as the web API:
@@ -53,6 +56,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config
 import display
 from paths import ROOT
+
+try:
+    import timing_mqtt
+except Exception as _e:          # never let the timing sensors stop the display bridge
+    timing_mqtt = None
+    logging.getLogger(__name__).error("timing_mqtt unavailable: %s", _e)
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +265,18 @@ def _publish_discovery():
     for topic, payload in _discovery_payloads():
         _client.publish(topic, json.dumps(payload), qos=1, retain=True)
     logger.info("MQTT discovery published (%d entities)", len(_discovery_payloads()))
+    _timing("publish_discovery", _client,
+            f"http://{_local_ip}:8080/overview" if _local_ip else None)
+
+
+def _timing(hook, *args, **kwargs):
+    """Call a timing_mqtt hook; log and carry on if it fails."""
+    if timing_mqtt is None or _client is None or not _connected.is_set():
+        return
+    try:
+        getattr(timing_mqtt, hook)(*args, **kwargs)
+    except Exception as e:
+        logger.warning("Timing MQTT %s failed: %s", hook, e)
 
 
 # ── Command handling ──────────────────────────────────────────────────────────
@@ -380,6 +401,7 @@ def _on_message(client, userdata, msg):
                 logger.info("Home Assistant came online — re-sending discovery")
                 _publish_discovery()
                 _publish_state(force=True)
+                _timing("tick", client, force=True)
             return
         logger.info("MQTT command: %s = %s", msg.topic, payload)
         _handle_command(msg.topic, payload)
@@ -419,6 +441,7 @@ def _run():
             _publish_state()
         except Exception as e:
             logger.warning("MQTT state publish error: %s", e)
+        _timing("tick", client)
         _stop_event.wait(PUBLISH_INTERVAL)
 
     # Clean shutdown

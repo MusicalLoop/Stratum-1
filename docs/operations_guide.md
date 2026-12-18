@@ -512,12 +512,44 @@ journalctl -u stratum1-dashboard -f -o cat | grep --line-buffered -E "MQTT|Trace
 
 HA records every page change (about 8,600 a day at a 10-second interval). To stop recording it, exclude `select.powerpi_display_current_page` from the HA recorder.
 
+### 12.8 Timing readings in Home Assistant (PowerPi Timing)
+
+`app/timing_mqtt.py` publishes the poller's readings over the same MQTT connection as the display, as a second HA device, **PowerPi Timing**. It reads the poller in-process (it does not call the web API) and publishes every 10 s to `stratum1/timing/state` (JSON, not retained).
+
+| Entity | Unit | Source |
+|--------|------|--------|
+| `sensor.powerpi_timing_pps_offset` | ns | 5-minute mean PPS offset (as `/api/overview`), signed |
+| `sensor.powerpi_timing_jitter` | ns | chrony tracking `rms_offset_ns` |
+| `sensor.powerpi_timing_satellites_used` / `_visible` | satellites | gpsd SKY |
+| `sensor.powerpi_timing_satellites` | text | "16 of 23" |
+| `sensor.powerpi_timing_fix` | text | `3D`, `2D` or `No fix` |
+| `sensor.powerpi_timing_stratum` / `_reference` | – | chrony tracking |
+| `sensor.powerpi_timing_cpu_temperature` | °C | system collector |
+| `sensor.powerpi_timing_disk_used` | % | system collector |
+| `sensor.powerpi_timing_status` | green / amber / red | `app/timing_status.py` |
+| `sensor.powerpi_timing_status_reason` | text | plain-English reason |
+
+Offsets are always in ns, whatever `offset_display_unit` says.
+
+**Status rules** (`app/timing_status.py`, worst wins). Red: PPS is not chrony's selected (`*`) source; stratum is not 1; no fix; readings older than 60 s; chrony or gnss collector error; any critical threshold reached; any chrony/GPS reading missing. Amber: 2D fix only; system collector error; any warning threshold reached; a system or dispersion reading missing. Green: everything else. Thresholds are the ones the web badge uses (offset, dispersion, satellites, CPU temperature, disk). The `jitter_*_ns` settings are not applied: nothing in PowerPi uses them and normal jitter is well above them. The web dashboard's own badge is unchanged.
+
+**Unavailable**: the sensors use the display's availability topic (last will) and `expire_after` = 45 s, so they go unavailable if the service stops or stops publishing.
+
+**Tests** (stdlib `unittest`, no extra packages):
+
+```bash
+cd /opt/stratum1-dashboard && venv/bin/python -m unittest discover -s tests -v
+```
+
+**Remove the timing device from HA**: stop publishing (revert the code), then clear the retained discovery configs, e.g. from HA → MQTT → Publish a packet: empty, retained payload to each `homeassistant/sensor/powerpi_timing/<id>/config`.
+
 ---
 
 ## 13. Revision History
 
 | Version | Notes |
 |---------|-------|
+| v1.4 | PowerPi Timing sensors over MQTT (Section 12.8): readings, status rules, tests. |
 | v1.3 | Home Assistant control via MQTT added (Section 12). Entities, behaviour, topics, troubleshooting, password change, HA history note. |
 | v1.2 | LED display operations added (Section 11). Display pages reference, PPS dot indicator, rotation/halt behaviour, brightness, night dimming, SSH control, blank display diagnosis, Jinja2 cache note. |
 | v1.1 | GLONASS fix documented. read_best_sky() in gpsd_client.py. |
