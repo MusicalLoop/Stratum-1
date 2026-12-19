@@ -95,6 +95,7 @@ DEFAULTS = {
         "dim_start":              "22:00",# Local time to begin dimming (HH:MM).
         "dim_end":                "07:00",# Local time to end dimming (HH:MM).
         "dim_brightness":         2,      # Brightness level during dim window 0-15.
+        "dim_override_at":        None,   # Set by the night-dim override rule (dim_rules.py).
     },
 
     # ── MQTT / Home Assistant (display control) ───────────────────────────────

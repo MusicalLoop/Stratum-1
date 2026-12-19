@@ -61,7 +61,12 @@ logger = logging.getLogger(__name__)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config
+import dim_rules
 import poller as _poller
+
+# Brightness commands from these sources follow the night-dim override rule
+# (dim_rules.py). Web pages (settings/overview) send no source: unchanged.
+OVERRIDE_SOURCES = ("ha", "keyboard")
 
 # ── Hardware availability ─────────────────────────────────────────────────────
 
@@ -185,28 +190,44 @@ def is_running():
 # ── Dim schedule ──────────────────────────────────────────────────────────────
 
 def _in_dim_window(cfg):
-    """Return True if current local time is within the configured dim window."""
-    if not cfg.get("dim_enabled", False):
-        return False
+    """Return True if the display should be dimmed now (switch on, inside dim hours)."""
     try:
-        now = datetime.datetime.now().strftime("%H:%M")
-        start = cfg.get("dim_start", "22:00")
-        end   = cfg.get("dim_end",   "07:00")
-        if start <= end:
-            # Simple window: e.g. 08:00-20:00
-            return start <= now < end
-        else:
-            # Overnight window: e.g. 22:00-07:00
-            return now >= start or now < end
+        return dim_rules.dim_active(cfg, datetime.datetime.now())
     except Exception:
         return False
 
 
 def _effective_brightness(cfg):
     """Return the brightness level to apply, considering the dim schedule."""
-    if _in_dim_window(cfg):
-        return int(cfg.get("dim_brightness", 2))
-    return int(cfg.get("brightness", 7))
+    try:
+        return dim_rules.effective_brightness(cfg, datetime.datetime.now())
+    except Exception:
+        return int(cfg.get("brightness", 7))
+
+
+def _brightness_update(cfg, new_b, source):
+    """Config update for a brightness change: the new brightness, plus the
+    override (switch off until the dim period ends) for HA/keyboard changes."""
+    upd = {"brightness": new_b}
+    if source in OVERRIDE_SOURCES:
+        upd.update(dim_rules.on_brightness_change(cfg, datetime.datetime.now(), time.time()))
+        if "dim_override_at" in upd:
+            logger.info("Night dim override: brightness %s from %s during dim hours, "
+                        "dimming off until this dim period ends", new_b, source)
+    return upd
+
+
+def _dim_tick(cfg):
+    """End a night-dim override whose dim period is over (also right after a restart)."""
+    try:
+        upd = dim_rules.tick(cfg, datetime.datetime.now())
+    except Exception as e:
+        logger.warning("Night dim tick failed: %s", e)
+        return
+    if upd:
+        config.save({"display": upd})
+        if upd.get("dim_enabled"):
+            logger.info("Night dim override ended: dimming switched back on")
 
 
 # ── Page rendering ────────────────────────────────────────────────────────────
@@ -431,9 +452,9 @@ def _keyboard_thread():
             elif char == 'h':
                 _cmd_queue.put({"cmd": "stop"})
             elif char == ']':
-                _cmd_queue.put({"cmd": "brightness_up"})
+                _cmd_queue.put({"cmd": "brightness_up", "source": "keyboard"})
             elif char == '[':
-                _cmd_queue.put({"cmd": "brightness_down"})
+                _cmd_queue.put({"cmd": "brightness_down", "source": "keyboard"})
             elif char == 'o':
                 _cmd_queue.put({"cmd": "toggle_on"})
             elif char == 'q':
@@ -515,6 +536,7 @@ def _display_loop():
             config.reload()
 
         cfg_disp = config.get("display", {})
+        _dim_tick(cfg_disp)
 
         # Build active page list from config
         pages_enabled = cfg_disp.get("pages_enabled", ALL_PAGES)
@@ -584,15 +606,25 @@ def _display_loop():
                     config.save({"display": {"enabled": rt["display_on"]}})
                     if not rt["display_on"] and writer:
                         writer.clear()
-                elif cmd == "brightness_up":
-                    new_b = min(15, int(cfg_disp.get("brightness", 7)) + 1)
-                    config.save({"display": {"brightness": new_b}})
-                elif cmd == "brightness_down":
-                    new_b = max(0, int(cfg_disp.get("brightness", 7)) - 1)
-                    config.save({"display": {"brightness": new_b}})
+                elif cmd in ("brightness_up", "brightness_down"):
+                    src = cmd_item.get("source")
+                    # Keyboard/HA during dimming: step from what is shown (the dim level).
+                    base = (_effective_brightness(cfg_disp) if src in OVERRIDE_SOURCES
+                            else int(cfg_disp.get("brightness", 7)))
+                    step = 1 if cmd == "brightness_up" else -1
+                    new_b = max(0, min(15, base + step))
+                    config.save({"display": _brightness_update(cfg_disp, new_b, src)})
                 elif cmd == "set_brightness":
-                    b = max(0, min(15, int(cmd_item.get("brightness", 7))))
-                    config.save({"display": {"brightness": b}})
+                    try:
+                        b = max(0, min(15, int(cmd_item.get("brightness", 7))))
+                    except (TypeError, ValueError):
+                        logger.warning("Display: bad brightness %r ignored", cmd_item.get("brightness"))
+                        continue
+                    config.save({"display": _brightness_update(cfg_disp, b, cmd_item.get("source"))})
+                elif cmd == "set_dim_enabled":
+                    on = bool(cmd_item.get("on"))
+                    config.save({"display": dim_rules.on_switch(cfg_disp, on)})
+                    logger.info("Night dimming switched %s by hand", "on" if on else "off")
                 elif cmd == "set_page":
                     page_name = cmd_item.get("page", "TIME")
                     if page_name in active_pages:

@@ -1,6 +1,6 @@
 # Stratum-1 Dashboard — Operations Guide
 
-**Version:** v1.3  
+**Version:** v1.5  
 **Hardware:** Raspberry Pi 5 — PowerPi  
 **Install path:** /opt/stratum1-dashboard  
 **Dashboard URL:** http://PowerPi:8080/  
@@ -396,7 +396,9 @@ After a fresh install brightness defaults to 7. If the display appears at wrong 
 
 ### 11.6 Night dimming
 
-When `dim_enabled = true`, the display automatically reduces to `dim_brightness` between `dim_start` and `dim_end` local time. The overnight window (e.g. 22:00–07:00) is handled correctly — the display dims at 22:00 and restores at 07:00. Setting `dim_brightness = 0` turns the display off completely during the window.
+When `dim_enabled = true`, the display automatically reduces to `dim_brightness` between `dim_start` and `dim_end` **PowerPi local time** (Europe/London, so it follows GMT/BST). The overnight window (e.g. 22:00–07:00) is handled correctly — the display dims at 22:00 and restores at 07:00. Setting `dim_brightness = 0` turns the display off completely during the window. Equal start and end times mean no dimming at all.
+
+Night dimming can also be set from Home Assistant ("Dim at night", "Dim starts", "Dim ends", "Dim level"), and a brightness change from HA or the keyboard during dim hours overrides it until the dim period ends. See Section 12.9.
 
 ### 11.7 SSH keyboard control
 
@@ -464,11 +466,16 @@ The display appears in Home Assistant as the device **PowerPi Display** (Setting
 | `select.powerpi_display_current_page` | Select | Jump to a page in the rotation |
 | `switch.powerpi_display_rotate_<page>` ×8 | Switch (config) | Include/exclude TIME, SYNC, SATS, FIX, TEMP, ALT, QUAL, DATE |
 | `number.powerpi_display_rotation_interval` | Number (config) | Seconds per page, 2–300 |
-| `binary_sensor.powerpi_display_night_dim_active` | Sensor (diagnostic) | On during the night dim window |
+| `binary_sensor.powerpi_display_night_dim_active` | Sensor (diagnostic) | On while the display is dimmed |
+| `switch.powerpi_display_dim_at_night` | Switch | Night dimming on/off (`dim_enabled`) |
+| `time.powerpi_display_dim_starts` | Time | `dim_start` (PowerPi local time) |
+| `time.powerpi_display_dim_ends` | Time | `dim_end` |
+| `number.powerpi_display_dim_level` | Slider 0–15 | `dim_brightness` |
 
 ### 12.2 Behaviour
 
-- **Brightness vs night dimming** — HA sets the *normal* brightness. Inside the dim window the LEDs stay at `dim_brightness`; the new level shows when the window ends. "Night dim active" shows why.
+- **Brightness vs night dimming** — HA sets the *normal* brightness. Outside dim hours it shows at once. Inside dim hours, with "Dim at night" on, it also shows at once and turns "Dim at night" off until that dim period ends (the override, Section 12.9). "Night dim active" shows whether the display is dimmed.
+- **Invalid values** — a bad time, level or switch payload is ignored (logged as `MQTT: bad ...`) and the state is re-sent, so HA shows the real setting again.
 - **Last page** — turning off the only page left in the rotation is refused; the HA switch flips back on.
 - **Page order** — re-enabled pages return to the standard order, not the end of the list.
 - **Current page** — choosing a page that is not in the rotation is ignored and the select reverts.
@@ -482,7 +489,7 @@ The display appears in Home Assistant as the device **PowerPi Display** (Setting
 |-------|-----|
 | `stratum1/display/state` | Retained JSON state (all entities read this) |
 | `stratum1/display/availability` | `online` / `offline` |
-| `stratum1/display/<control>/set` | Commands: `power`, `brightness`, `rotation`, `page/<PAGE>`, `current_page`, `interval` |
+| `stratum1/display/<control>/set` | Commands: `power`, `brightness`, `rotation`, `page/<PAGE>`, `current_page`, `interval`, `dim_enabled` (ON/OFF), `dim_start` / `dim_end` (HH:MM or HH:MM:SS), `dim_level` (0–15) |
 | `homeassistant/<component>/powerpi_display/<id>/config` | Retained discovery configs |
 
 ### 12.4 Watch commands arrive (PowerPi)
@@ -543,12 +550,46 @@ cd /opt/stratum1-dashboard && venv/bin/python -m unittest discover -s tests -v
 
 **Remove the timing device from HA**: stop publishing (revert the code), then clear the retained discovery configs, e.g. from HA → MQTT → Publish a packet: empty, retained payload to each `homeassistant/sensor/powerpi_timing/<id>/config`.
 
+### 12.9 Night dimming from Home Assistant, and the override
+
+Controls (device **PowerPi Display**): **Dim at night** (switch), **Dim starts** / **Dim ends** (time, PowerPi local time), **Dim level** (0–15). They change the same settings as the Config page's Night dimming section; the Config page works as before.
+
+**Override rule** (`app/dim_rules.py`):
+
+| What happens | Result |
+|--------------|--------|
+| Brightness changed from HA or the keyboard (`display_ctrl.py`, `[` `]`) **during dim hours** with "Dim at night" on | New brightness shows at once; "Dim at night" turns **off**; it turns itself back **on** when that dim period ends |
+| Brightness changed outside dim hours, or while "Dim at night" is already off | "Dim at night" is left alone |
+| "Dim at night" turned off by hand (HA, or changed on the Config page) | Stays off; never turned back on automatically |
+| "Dim at night" turned on (HA or Config page) | Clears any override; inside dim hours it dims at once |
+| Config page brightness slider or its Brt +/− buttons | Work as before: they set the normal brightness and do not override dimming |
+
+- Keyboard `[` / `]` during dimming step from the level shown (the dim level), e.g. dim level 1 → `]` → 2.
+- The override is stored in `data/config.json` as `display.dim_override_at` (epoch seconds), so it survives a restart. Its end is worked out from the **current** hours each time: it ends as soon as the time is outside the dim hours, or once the dim period that contained the override has ended. So it also ends correctly if PowerPi was off at the end time, or the hours were changed meanwhile (if the change means the override time is no longer inside the dim hours, it ends at once).
+- `GET /api/display` shows `dim_override` (true/false) and `dim_override_at`. The log shows `Night dim override: ...` when one starts and `Night dim override ended ...` when it ends.
+- The Config page sends all its settings on every change. If it was opened before an override started, still shows "Enabled", and another setting is changed there, it sends "Enabled" again, which counts as turning dimming on (clears the override). Reload the page to see the current state.
+
+**Tests**: `tests/test_dim_rules.py` (rules, midnight, equal times, bad input, clock changes) and `tests/test_display_dim.py` (display loop without hardware, MQTT handling and discovery, Config page API; uses a temporary data folder and an in-memory config, so it is safe on the live PowerPi). Run all tests as in 12.8.
+
+**Roll back** (keeps the user's settings; the override marker is simply ignored by the old code):
+
+```bash
+cd /opt/stratum1-dashboard
+git log --oneline -3                 # the night-dimming commit is on top
+git revert --no-edit HEAD            # or: git checkout <previous commit> -- app tests docs
+sudo systemctl restart stratum1-dashboard
+```
+
+Then remove the four retained discovery configs so HA drops the entities (HA → MQTT → Publish a packet, empty payload, retain on):
+`homeassistant/switch/powerpi_display/dim_enabled/config`, `homeassistant/time/powerpi_display/dim_start/config`, `homeassistant/time/powerpi_display/dim_end/config`, `homeassistant/number/powerpi_display/dim_level/config`. If an override was active, set "Night dimming" on the Config page as wanted.
+
 ---
 
 ## 13. Revision History
 
 | Version | Notes |
 |---------|-------|
+| v1.5 | Night dimming controls in Home Assistant and the brightness override rule (Sections 11.6, 12.1–12.3, 12.9). |
 | v1.4 | PowerPi Timing sensors over MQTT (Section 12.8): readings, status rules, tests. |
 | v1.3 | Home Assistant control via MQTT added (Section 12). Entities, behaviour, topics, troubleshooting, password change, HA history note. |
 | v1.2 | LED display operations added (Section 11). Display pages reference, PPS dot indicator, rotation/halt behaviour, brightness, night dimming, SSH control, blank display diagnosis, Jinja2 cache note. |

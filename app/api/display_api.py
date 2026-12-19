@@ -9,6 +9,7 @@ POST /api/display/config  — update display config
 
 from flask import Blueprint, jsonify, request
 import config
+import dim_rules
 import display
 
 bp = Blueprint("display_api", __name__)
@@ -29,6 +30,8 @@ def get_display_state():
         "dim_end":         cfg.get("dim_end", "07:00"),
         "dim_brightness":  cfg.get("dim_brightness", 2),
         "normal_brightness": cfg.get("brightness", 7),
+        "dim_override":    dim_rules.override_active(cfg),
+        "dim_override_at": cfg.get("dim_override_at"),
     })
 
 
@@ -49,6 +52,10 @@ def control_display():
         {"cmd": "set_mode", "mode": "lock"}
         {"cmd": "brightness_up"}
         {"cmd": "brightness_down"}
+        {"cmd": "brightness_up", "source": "keyboard"}   (display_ctrl.py)
+
+    Brightness commands with source "keyboard" follow the night-dim override
+    rule (dim_rules.py); without a source (the web pages) they work as before.
     """
     data = request.get_json(silent=True) or {}
     cmd  = data.get("cmd")
@@ -104,6 +111,25 @@ def update_display_config():
             except (ValueError, TypeError):
                 return jsonify({"error": f"{key} must be 0-15"}), 400
 
+    # Night dimming. Invalid times or switch values are dropped (the rest of the
+    # page's settings are still saved). A real change of dim_enabled is the switch
+    # set by hand, which clears any night-dim override.
+    data.pop("dim_override_at", None)           # only set by the override rule
+    ignored = {}
+    for key in ("dim_start", "dim_end"):
+        if key in data:
+            t = dim_rules.parse_time(data[key])
+            if t is None:
+                ignored[key] = data.pop(key)
+            else:
+                data[key] = t
+    if "dim_enabled" in data:
+        on = dim_rules.parse_bool(data["dim_enabled"])
+        if on is None:
+            ignored["dim_enabled"] = data.pop("dim_enabled")
+        elif on != bool(config.get("display", {}).get("dim_enabled", False)):
+            data.update(dim_rules.on_switch(config.get("display", {}), on))
+
     # Validate rotate_interval
     if "rotate_interval_seconds" in data:
         try:
@@ -125,4 +151,7 @@ def update_display_config():
         return jsonify({"error": "mode must be 'rotate' or 'lock'"}), 400
 
     result = config.save({"display": data})
-    return jsonify({"saved": True, "result": result})
+    out = {"saved": True, "result": result}
+    if ignored:
+        out["ignored"] = {k: repr(v) for k, v in ignored.items()}
+    return jsonify(out)

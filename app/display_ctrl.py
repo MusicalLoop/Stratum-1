@@ -115,9 +115,9 @@ def run(base_url):
             elif char == 'h':
                 _send(base_url, "stop")
             elif char == ']':
-                _send(base_url, "brightness_up")
+                _send(base_url, "brightness_up", source="keyboard")
             elif char == '[':
-                _send(base_url, "brightness_down")
+                _send(base_url, "brightness_down", source="keyboard")
             elif char == 'o':
                 _send(base_url, "toggle_on")
             elif char == 'i':

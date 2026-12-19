@@ -13,7 +13,13 @@ Entities created in Home Assistant
     switch x8      Rotate: <PAGE>         include/exclude page from rotation
     select         Current page           jump to a page in the rotation
     number         Rotation interval      seconds per page (2-300)
-    binary_sensor  Night dim active       read-only, true inside dim window
+    binary_sensor  Night dim active       read-only, true while the display is dimmed
+    switch         Dim at night           night dimming on/off (dim_enabled)
+    time  x2       Dim starts / Dim ends  dim hours, PowerPi local time
+    number         Dim level              brightness while dimmed (0-15)
+
+Night dim override (dim_rules.py): a brightness change from HA during dim
+hours applies at once and turns "Dim at night" off until that dim period ends.
 
 The same connection also carries the "PowerPi Timing" sensors
 (timing_mqtt.py) through the _timing() hooks below.
@@ -36,6 +42,12 @@ Topics (base_topic default: stratum1/display)
     <base>/page/<PAGE>/set       ON | OFF
     <base>/current_page/set      page name
     <base>/interval/set          seconds
+    <base>/dim_enabled/set       ON | OFF
+    <base>/dim_start/set         HH:MM or HH:MM:SS (HA sends HH:MM:SS)
+    <base>/dim_end/set           HH:MM or HH:MM:SS
+    <base>/dim_level/set         0-15
+Invalid values are ignored (logged) and the state is re-published, so HA
+shows the real setting again.
 
 Configuration
 -------------
@@ -54,6 +66,7 @@ import logging
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config
+import dim_rules
 import display
 from paths import ROOT
 
@@ -136,7 +149,18 @@ def _build_state():
         "pages_enabled": pages,
         "interval":      int(cfg_disp.get("rotate_interval_seconds", 10)),
         "dim_active":    "ON" if live.get("dim_active") else "OFF",
+        "dim_enabled":   "ON" if cfg_disp.get("dim_enabled", False) else "OFF",
+        "dim_start":     _time_state(cfg_disp.get("dim_start", "22:00")),
+        "dim_end":       _time_state(cfg_disp.get("dim_end", "07:00")),
+        "dim_level":     int(cfg_disp.get("dim_brightness", 2)),
+        "dim_override":  "ON" if dim_rules.override_active(cfg_disp) else "OFF",
     }
+
+
+def _time_state(value):
+    """'HH:MM' from config -> 'HH:MM:00' for HA's time entity (None if invalid)."""
+    t = dim_rules.parse_time(value)
+    return f"{t}:00" if t else None
 
 
 def _publish_state(force=False):
@@ -258,6 +282,34 @@ def _discovery_payloads():
         "value_template":  "{{ value_json.dim_active }}",
     })
 
+    # Night dimming controls
+    add("switch", "dim_enabled", {
+        "name":           "Dim at night",
+        "icon":           "mdi:weather-night",
+        "command_topic":  _t("dim_enabled/set"),
+        "state_topic":    _t("state"),
+        "value_template": "{{ value_json.dim_enabled }}",
+    })
+    for key, label in (("dim_start", "Dim starts"), ("dim_end", "Dim ends")):
+        add("time", key, {
+            "name":           label,
+            "icon":           "mdi:clock-outline",
+            "command_topic":  _t(f"{key}/set"),
+            "state_topic":    _t("state"),
+            "value_template": "{{ value_json.%s }}" % key,
+        })
+    add("number", "dim_level", {
+        "name":           "Dim level",
+        "icon":           "mdi:brightness-4",
+        "command_topic":  _t("dim_level/set"),
+        "state_topic":    _t("state"),
+        "value_template": "{{ value_json.dim_level }}",
+        "min":            dim_rules.LEVEL_MIN,
+        "max":            dim_rules.LEVEL_MAX,
+        "step":           1,
+        "mode":           "slider",
+    })
+
     return out
 
 
@@ -299,7 +351,7 @@ def _handle_command(topic, payload):
         except ValueError:
             logger.warning("MQTT: bad brightness %r", value)
             return
-        display.send_command("set_brightness", brightness=b)
+        display.send_command("set_brightness", brightness=b, source="ha")
 
     elif sub == "rotation/set":
         if upper in ("ON", "OFF"):
@@ -350,8 +402,34 @@ def _handle_command(topic, payload):
             return
         config.save({"display": {"rotate_interval_seconds": secs}})
 
+    elif sub == "dim_enabled/set":
+        on = dim_rules.parse_switch(value)
+        if on is None:
+            return _reject("dim_enabled", value)
+        display.send_command("set_dim_enabled", on=on)
+
+    elif sub in ("dim_start/set", "dim_end/set"):
+        key = sub[:-len("/set")]
+        t = dim_rules.parse_time(value)
+        if t is None:
+            return _reject(key, value)
+        config.save({"display": {key: t}})
+
+    elif sub == "dim_level/set":
+        n = dim_rules.parse_level(value)
+        if n is None:
+            return _reject("dim_level", value)
+        config.save({"display": {"dim_brightness": n}})
+
     else:
         logger.debug("MQTT: unhandled topic %s", topic)
+
+
+def _reject(what, value):
+    """Ignore an invalid value and put HA's control back to the real setting."""
+    logger.warning("MQTT: bad %s %r ignored", what, value)
+    time.sleep(0.2)
+    _publish_state(force=True)
 
 
 # ── paho callbacks ────────────────────────────────────────────────────────────
@@ -379,6 +457,10 @@ def _on_connect(client, userdata, flags, reason_code, properties):
         (f"{base}/page/+/set", 1),
         (f"{base}/current_page/set", 1),
         (f"{base}/interval/set", 1),
+        (f"{base}/dim_enabled/set", 1),
+        (f"{base}/dim_start/set", 1),
+        (f"{base}/dim_end/set", 1),
+        (f"{base}/dim_level/set", 1),
         (f"{prefix}/status", 1),       # HA birth message — re-announce on HA restart
     ])
     _publish_discovery()
